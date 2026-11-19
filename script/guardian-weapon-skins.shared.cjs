@@ -28,9 +28,14 @@ const WEAPON_SKINS = Object.freeze([
   ["staff-void", "staff", "Sceptre du Néant", "#be93ff", "Cristal violet, runes anciennes et magie du néant."],
   ...THEMES.flatMap(([theme, color, description, titles], variant) => WEAPONS.map((weapon, index) =>
     [`${weapon}-${theme}`, weapon, titles[index], color, description, theme, variant])),
+  ...WEAPONS.map((weapon, index) => [`${weapon}-ruins`, weapon,
+    ["Lame des Ruines", "Arc des Ruines", "Marteau des Ruines", "Sceptre des Ruines"][index],
+    "#68d7c4", "Pierre ancienne, bronze grave et energie runique du Colosse des Ruines.", "ruins"]),
 ].map(([id, weapon, title, color, description, theme, variant]) => Object.freeze({
   id, weapon, title, minLevel: getWeaponSkinOption(id).minLevel, color, description, rarity: "epic", basePrice: 0,
   ...(theme ? { theme, variant } : {}),
+  ...(getWeaponSkinOption(id).acquisitionMode === "boss-reward"
+    ? { acquisitionMode: "boss-reward", progressionMode: "boss-materials" } : {}),
   model: `assets/guardian/weapon-skins/${id}.glb`,
   thumbnail: `assets/guardian/weapon-skins/${id}.webp`,
 })));

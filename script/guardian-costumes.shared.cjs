@@ -2,6 +2,7 @@
 const { COMMUNITY_PACK, LEGACY_COMMUNITY_PACK, isCommunityPackCosmeticId, normalizeCommunityPackGrant } = require("./community-pack.shared.cjs");
 const { NOEL_2026_EVENT, getSeasonalEventById } = require("./seasonal-cosmetics.shared.cjs");
 const { normalizeNoelPackGrant } = require("./noel-pack.shared.cjs");
+const { BOSS_REWARD_IDS, hasBossReward } = require("./guardian-boss-ownership.shared.cjs");
 
 // Credential-free catalog, shared by the site, Functions and the presence bot.
 const HALLOWEEN_COSTUME_ID = "halloween-2026";
@@ -13,6 +14,8 @@ const COSTUME_TIMEZONE = "Europe/Warsaw";
 // Local midnight boundaries have different UTC offsets across the autumn change.
 const HALLOWEEN_EVENT_START_MS = Date.parse("2026-10-23T22:00:00.000Z");
 const HALLOWEEN_EVENT_END_MS = Date.parse("2026-11-07T23:00:00.000Z");
+const BOSS_COSTUME_PATH = `assets/guardian/costumes/${BOSS_REWARD_IDS.costumeId}/`;
+const BOSS_COSTUME_TITLE = "Sentinelle des Ruines";
 const COSTUMES = Object.freeze([Object.freeze({
   id: HALLOWEEN_COSTUME_ID,
   title: "Épouvantail d’Halloween",
@@ -42,6 +45,13 @@ const COSTUMES = Object.freeze([Object.freeze({
   nativeNeckFit: Object.freeze({ yMin: -.12, yMax: .025, zMax: .035, minNeckWeight: .12,
     radiusX: .055, radiusZ: .067, centerZ: -.002, blendStartY: -.025, blendEndY: .025 }),
   acquisitionMode: "community-reward", campaignId: COMMUNITY_PACK.id,
+}), Object.freeze({
+  id: BOSS_REWARD_IDS.costumeId, title: BOSS_COSTUME_TITLE, label: BOSS_COSTUME_TITLE,
+  description: "Armure runique de pierre et de bronze.",
+  model: `${BOSS_COSTUME_PATH}costume.glb`,
+  thumbnail: `${BOSS_COSTUME_PATH}preview.webp`,
+  fallback: `${BOSS_COSTUME_PATH}fallback.png`,
+  appearanceMode: "clothes", acquisitionMode: "boss-reward",
 })]);
 const TWITCH_ID_FIELDS = Object.freeze(["twitch_id", "twitchId", "twitchUserId", "user_id"]);
 
@@ -71,6 +81,7 @@ function costumeGrantId(twitchUserId, id) {
 function ownsCostume(profile = {}, id) {
   if (id === BASE_COSTUME) return true;
   if (!getCostume(id)) return false;
+  if (id === BOSS_REWARD_IDS.costumeId) return hasBossReward(profile, id);
   const linkedIds = TWITCH_ID_FIELDS.map(field => profile?.[field]).filter(value => value != null && value !== "").map(String);
   const canonical = normalizeCostumeId(id);
   const candidates = canonical === COMMUNITY_BUS_DRIVER_COSTUME_ID ? [canonical, LEGACY_COMMUNITY_PACK.costumeId] : [canonical];

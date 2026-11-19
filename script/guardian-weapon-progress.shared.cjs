@@ -3,6 +3,7 @@
 // Credential-free contract shared by the shop, public projections and bot.
 const { WEAPON_SKIN_OPTIONS, getWeaponSkinOption, ownsWeaponSkin } = require("./guardian-weapon-skin-options.shared.cjs");
 const { normalizeWeaponForm } = require("./guardian-character.shared.cjs");
+const { BOSS_WEAPON_EVOLUTION_COSTS } = require("./guardian-boss-materials.shared.cjs");
 const WEAPONS = Object.freeze(["sword", "bow", "hammer", "staff"]);
 const FORM_COSTS = Object.freeze([2500, 5000, 10000]);
 const WEAPON_KEYS = Object.freeze([...WEAPONS.map(weapon => `classic-${weapon}`), ...WEAPON_SKIN_OPTIONS.map(skin => skin.id)]);
@@ -43,9 +44,13 @@ function weaponProgressTarget(form) {
 }
 function weaponProgressView(profile = {}, key) {
   const progress = weaponProgress(profile, key);
-  const goal = progress.form === 4 ? 0 : progress.target ?? weaponProgressTarget(progress.form);
-  return { ...progress, owned: ownsWeaponProgress(profile, key), goal, targetLocked: progress.target !== null,
-    remaining: Math.max(0, goal - progress.invested), percent: goal ? progress.invested / goal * 100 : 100 };
+  const material = getWeaponProgressDefinition(key)?.progressionMode === "boss-materials";
+  const goal = material || progress.form === 4 ? 0 : progress.target ?? weaponProgressTarget(progress.form);
+  return { ...progress, owned: ownsWeaponProgress(profile, key),
+    ...(material ? { progressionMode: "boss-materials", materialCosts: BOSS_WEAPON_EVOLUTION_COSTS[progress.form - 1] || null } : {}),
+    goal, targetLocked: !material && progress.target !== null,
+    remaining: material ? 0 : Math.max(0, goal - progress.invested),
+    percent: goal ? progress.invested / goal * 100 : progress.form === 4 ? 100 : 0 };
 }
 function weaponFormForProfile(profile = {}, character = profile.currentGuardian?.character || {}) {
   const key = weaponProgressKey(character.weapon, character.weaponSkin);
