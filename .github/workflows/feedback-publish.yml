@@ -1,0 +1,19 @@
+name: Publish an approved feedback fix
+
+on:
+  workflow_run:
+    workflows: [Feedback preflight]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') && github.event.workflow_run.event == 'pull_request' && vars.FEEDBACK_RELEASE_ENABLED == 'true'
+    uses: Erwayr/ErwayrWebSite/.github/workflows/feedback-release.yml@master
+    secrets:
+      FEEDBACK_APP_KEY: ${{ secrets.FEEDBACK_APP_KEY }}
+      FEEDBACK_BRIDGE_SECRET: ${{ secrets.FEEDBACK_BRIDGE_SECRET }}

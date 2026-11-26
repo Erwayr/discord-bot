@@ -93,6 +93,13 @@ function createAuthHealth({ client, tokenManager, config, postDiscord }) {
 }
 
 function mountHttpRoutes({ app, db, client, config, authHealth, twitchEventSub }) {
+  app.get("/healthz", (_req, res) => {
+    const ready = client.isReady();
+    const sha = process.env.RAILWAY_GIT_COMMIT_SHA;
+    const commit = /^[0-9a-f]{40}$/.test(sha || "") ? sha : null;
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(ready ? 200 : 503).json({ ready, commit });
+  });
   mountDiscordGiftTestRoutes({ app, client, config });
   mountDiscordPackRoutes({ app, client, config });
   app.use(bodyParser.json());

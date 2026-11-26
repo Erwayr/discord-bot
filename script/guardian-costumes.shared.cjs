@@ -51,7 +51,7 @@ const COSTUMES = Object.freeze([Object.freeze({
   model: `${BOSS_COSTUME_PATH}costume.glb`,
   thumbnail: `${BOSS_COSTUME_PATH}preview.webp`,
   fallback: `${BOSS_COSTUME_PATH}fallback.png`,
-  appearanceMode: "clothes", acquisitionMode: "boss-reward",
+  appearanceMode: "clothes", hideHair: false, coversHands: true, acquisitionMode: "boss-reward",
 })]);
 const TWITCH_ID_FIELDS = Object.freeze(["twitch_id", "twitchId", "twitchUserId", "user_id"]);
 
