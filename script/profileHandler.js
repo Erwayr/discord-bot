@@ -122,16 +122,31 @@ function resolveQuestProgress(data, monthKey) {
   return 0;
 }
 
-function topGameFromHistory(gamesHistory) {
-  if (!Array.isArray(gamesHistory) || !gamesHistory.length) return null;
-  let best = null;
+function topGameLabel(gamesHistory) {
+  if (!Array.isArray(gamesHistory)) return "—";
+  let longest = null;
+  let historical = null;
   for (const entry of gamesHistory) {
     const name = String(entry?.name || "").trim();
-    const count = Math.max(0, Math.floor(toNum(entry?.count || 0)));
     if (!name) continue;
-    if (!best || count > best.count) best = { name, count };
+    const durationMs = entry.trackedDurationMs;
+    if (Number.isFinite(durationMs) && durationMs >= 0 && (!longest || durationMs > longest.durationMs)) {
+      longest = { name, durationMs };
+    }
+    const count = Math.max(0, Math.floor(toNum(entry.count)));
+    if (!historical || count > historical.count) historical = { name, count };
   }
-  return best;
+  if (longest) {
+    const minutes = Math.floor(longest.durationMs / 60_000);
+    const hours = Math.floor(minutes / 60);
+    let duration = `${minutes % 60} min`;
+    if (hours > 0) duration = `${formatNumber(hours)} h ${duration}`;
+    else if (minutes === 0 && longest.durationMs > 0) duration = "< 1 min";
+    return `${longest.name} (${duration})`;
+  }
+  if (!historical) return "—";
+  const unit = historical.count === 1 ? "point historique" : "points historiques";
+  return `${historical.name} (${formatNumber(historical.count)} ${unit})`;
 }
 
 function displayNameFromData(data, fallbackUser) {
@@ -247,7 +262,6 @@ async function buildProfileEmbed({ db, config, targetUser, requestedBy }) {
   const monthKey = currentMonthKey(config?.timezone || "Europe/Warsaw");
   const cycle = await readQuestCycle(db);
   const questProgress = cycleProgress(data, monthKey, cycle);
-  const topGame = topGameFromHistory(data?.games_history);
   const ownedCards = cardsArray(data).length;
   const displayName = displayNameFromData(data, targetUser);
   const avatar = avatarFromData(data, targetUser);
@@ -298,11 +312,7 @@ async function buildProfileEmbed({ db, config, targetUser, requestedBy }) {
         name: "💬 Discord",
         value:
           `**${formatNumber(data?.discord_count_message || 0)}** messages\n` +
-          `Jeu favori: **${
-            topGame
-              ? `${topGame.name} (${formatNumber(topGame.count)})`
-              : "—"
-          }**`,
+          `Jeu favori: **${topGameLabel(data?.games_history)}**`,
         inline: true,
       },
       {
