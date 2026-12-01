@@ -9,6 +9,8 @@ const { normalizeConfig, chooseWinners, makeDemo, LABELS, ROLL_MS, WINNER_MS, SU
 const { SCHEDULE_VERSION, SCHEDULE_GRACE_MS, TICK_MS, scheduleTimingKey, drawDurationMs, createScheduleWindow } = require("./liveChestDraws.shared.cjs");
 
 const SITE = "https://erwayr.online/coffres.html";
+const CONFIG_REFRESH_MS = 15_000;
+const OFFLINE_CONFIG_REFRESH_MS = 60_000;
 const loginOf = (value) => String(value || "").trim().toLowerCase();
 const safeId = (value) => String(value || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 90);
 
@@ -20,6 +22,7 @@ function createLiveChestDraws({ db, config, resolveTwitchIdentity, sendMessage, 
   const demos = db.collection("live_chest_draw_tests");
   let cachedConfig;
   let configAt = -Infinity;
+  let observedStreamId = "";
   let running = false;
   let initialized = false;
   let timer;
@@ -35,8 +38,8 @@ function createLiveChestDraws({ db, config, resolveTwitchIdentity, sendMessage, 
   const replyTimes = new Map();
   let globalReplyAt = -Infinity;
 
-  async function readConfig(force = false) {
-    if (force || !cachedConfig || now() - configAt >= 15000) {
+  async function readConfig({ force = false, maxAgeMs = CONFIG_REFRESH_MS } = {}) {
+    if (force || !cachedConfig || now() - configAt >= maxAgeMs) {
       const snap = await configRef.get();
       cachedConfig = normalizeConfig(snap.data() || {}, { strict: true });
       configAt = now();
@@ -263,15 +266,28 @@ function createLiveChestDraws({ db, config, resolveTwitchIdentity, sendMessage, 
     if (running) return;
     running = true;
     try {
-      const settings = await readConfig();
       if (!cachedRuntime || now() - runtimeAt >= 60000) {
         cachedRuntime = (await runtimeRef.get()).data() || {};
         runtimeAt = now();
       }
       let runtime = { ...cachedRuntime };
+      let observedLive;
+      let liveCheckError;
+      try {
+        observedLive = await getLiveState();
+      } catch (error) {
+        liveCheckError = error || new Error("twitch_live_check_failed");
+      }
+      const streamId = observedLive?.streamId || "";
+      const offlineIdle = !liveCheckError && !streamId && !runtime.activeDrawId && !runtime.demoId;
+      const settings = await readConfig({
+        force: Boolean(streamId && streamId !== observedStreamId),
+        maxAgeMs: offlineIdle ? OFFLINE_CONFIG_REFRESH_MS : CONFIG_REFRESH_MS,
+      });
+      if (!liveCheckError) observedStreamId = streamId;
+      if (settings.enabled && liveCheckError) throw liveCheckError;
+      const live = settings.enabled ? observedLive : null;
       const time = now();
-      let live = null;
-      if (settings.enabled) live = await getLiveState(); // Errors defer work, not a false offline signal.
       let active = runtime.activeDrawId ? (await draws.doc(runtime.activeDrawId).get()).data() : null;
       if (active?.status === "open" && (!settings.enabled || !live?.streamId || live.streamId !== active.streamId || (!initialized && time >= active.closesAtMs))) {
         const reason = !settings.enabled ? "disabled" : !initialized && time >= active.closesAtMs ? "restart_expired" : "stream_ended";
@@ -357,7 +373,7 @@ function createLiveChestDraws({ db, config, resolveTwitchIdentity, sendMessage, 
     if (!/^\d+$/.test(userId) || !broadcasterId || (channel && loginOf(channel.replace(/^#/, "")) !== loginOf(config.twitch.channelLogin))
       || (tags["source-room-id"] && String(tags["source-room-id"]) !== broadcasterId)) return { handled: true };
     if (command === "!coffretest" && userId !== broadcasterId) return { handled: true, reason: "unauthorized" };
-    const settings = await readConfig(true);
+    const settings = await readConfig({ force: true });
     if (command === "!coffretest") {
       const time = now();
       const id = `test_${safeId(tags.id || crypto.randomUUID())}`;

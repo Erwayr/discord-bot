@@ -7,32 +7,73 @@ const { createLiveChestDraws } = require("../script/liveChestDraws");
 const { normalizeConfig, publicDraw } = require("../script/liveChestDraws.shared.cjs");
 const { createMemoryFirestore } = require("./helpers/live-chest-firestore.cjs");
 
-test("idle offline and live between draws use at least 80 percent fewer document reads", async t => {
+test("idle chest polling reads config once a minute offline and every 15 seconds live", async t => {
   for (const live of [false, true]) {
     const f = fixture({ randomInt: (min, max) => max - 1 });
     if (!live) f.setStream(null);
     await f.service().tick();
     f.db.reads.length = 0;
-    // The former 5-second loop performed 3 reads per tick plus four config reads/minute.
     for (let i = 0; i < 40; i++) { f.advance(15000); await f.service().tick(); }
-    assert.equal(f.db.reads.length, 50);
-    assert.ok(f.db.reads.length <= 400 * 0.2);
-    t.diagnostic(`${live ? "live between draws" : "offline"}: 50/400 reads in 10 minutes (-87.5%)`);
+    const configReads = f.db.reads.filter(path => path === "site_config/live_chest_draws").length;
+    assert.equal(configReads, live ? 40 : 10);
+    assert.equal(f.db.reads.length, live ? 50 : 20);
+    t.diagnostic(`${live ? "live between draws" : "offline"}: ${configReads} config and ${f.db.reads.length - configReads} runtime reads in 10 minutes`);
   }
 });
 
-test("disabled idle reconciles once a minute and a demonstration wakes the scheduler immediately", async () => {
+test("starting a live refreshes a disabled offline config immediately and resumes the 15-second TTL", async () => {
+  const f = fixture({ enabled: false });
+  const configPath = "site_config/live_chest_draws";
+  f.setStream(null);
+  await f.service().tick();
+  assert.equal(f.runtime().scheduleStatus, "disabled");
+  f.db.reads.length = 0;
+  f.db.documents.set(configPath, normalizeConfig({ enabled: true }));
+
+  f.advance(1000);
+  await f.service().tick();
+  assert.equal(f.db.reads.includes(configPath), false);
+
+  f.setStream({ streamId: "new_live", startedAt: new Date(f.now()).toISOString() });
+  await f.service().tick();
+  assert.equal(f.db.reads.includes(configPath), true);
+  assert.equal(f.runtime().streamId, "new_live");
+  assert.equal(f.runtime().scheduleStatus, "scheduled");
+
+  f.db.reads.length = 0;
+  f.advance(14_999);
+  await f.service().tick();
+  assert.equal(f.db.reads.includes(configPath), false);
+  f.advance(1);
+  await f.service().tick();
+  assert.deepEqual(f.db.reads, [configPath]);
+});
+
+test("disabled offline reconciles once a minute and a demonstration wakes the scheduler immediately", async () => {
   let queued;
   const f = fixture({ enabled: false, scheduler: { scheduleTimer(fn, delay) { queued = { fn, delay }; return 1; }, cancelTimer() {} } });
+  f.setStream(null);
   f.service().start(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(queued.delay, 15000);
   f.db.reads.length = 0;
   for (let i = 0; i < 4; i++) { f.advance(15000); await f.service().tick(); }
-  assert.equal(f.db.reads.length, 5);
+  assert.equal(f.db.reads.length, 2);
   await f.command("!coffretest"); assert.equal(queued.delay, 0);
   await queued.fn(); assert.equal(queued.delay, 5000);
   assert.ok(f.db.documents.get("overlay_state_signals/live_chests"));
   f.service().stop();
+});
+
+test("an unavailable Twitch check keeps the normal config TTL and permits offline demonstrations", async () => {
+  const f = fixture({ enabled: false });
+  f.setStream(null);
+  await f.service().tick();
+  f.db.reads.length = 0;
+  f.setFailure(new Error("twitch_down"));
+  f.advance(15_000);
+  await f.service().tick();
+  assert.deepEqual(f.db.reads, ["site_config/live_chest_draws"]);
+  assert.equal((await f.command("!coffretest")).reason, "test_started");
 });
 
 test("the adaptive timer wakes at the exact appointment and does not spin on Twitch errors", async () => {

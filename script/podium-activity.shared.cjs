@@ -116,42 +116,54 @@ function emptyTotals() {
   return { presence: 0, chatMessages: 0, emote: 0, channelPoints: 0, clips: 0, raids: 0, watchtimePoints: 0, score: 0 };
 }
 
-function buildActivityRankings(docs = [], ranges = {}) {
+function addTotals(total, metrics) {
+  for (const field of Object.keys(metrics)) total[field] += metrics[field];
+}
+
+function projectActivityProfile({ id, data = {} }, firstDay = "") {
+  const identities = [id, ...IDENTITY_FIELDS.map((field) => data[field]),
+    ...IDENTITY_FIELDS.map((field) => data.winnerInfo?.[field])];
+  if (identities.some((value) => EXCLUDED_LOGINS.has(String(value || "").trim().toLowerCase()))) return null;
+  const pseudo = String(data.pseudo || data.display_name || data.displayName || id || "").trim();
+  if (!pseudo || !data.live_presence || typeof data.live_presence !== "object") return null;
+  const days = new Map();
+  for (const month of Object.values(data.live_presence)) {
+    for (const stream of normalizeStreams(month?.streams)) {
+      const dayKey = streamDayKey(stream);
+      if (!dayKey || dayKey < firstDay) continue;
+      const metrics = streamMetrics(stream);
+      const score = scoreFromMetrics(metrics);
+      if (score <= 0) continue;
+      if (!days.has(dayKey)) days.set(dayKey, emptyTotals());
+      addTotals(days.get(dayKey), { ...metrics, score });
+    }
+  }
+  if (!days.size) return null;
+  return { id: String(id), pseudo, avatar: String(data.avatarUrl || data.avatar || data.profile_image_url || ""), days: [...days] };
+}
+
+function rankActivityProfiles(profiles = [], ranges = {}) {
   const periodNames = Object.keys(ranges);
   const rows = Object.fromEntries(periodNames.map((name) => [name, []]));
-  for (const { id, data = {} } of docs) {
-    const identities = [id, ...IDENTITY_FIELDS.map((field) => data[field]),
-      ...IDENTITY_FIELDS.map((field) => data.winnerInfo?.[field])];
-    if (identities.some((value) => EXCLUDED_LOGINS.has(String(value || "").trim().toLowerCase()))) continue;
-    const pseudo = String(data.pseudo || data.display_name || data.displayName || id || "").trim();
-    if (!pseudo || !data.live_presence || typeof data.live_presence !== "object") continue;
+  for (const { id, pseudo, avatar, days } of profiles) {
     const totals = Object.fromEntries(periodNames.map((name) => [name, emptyTotals()]));
-    for (const month of Object.values(data.live_presence)) {
-      for (const stream of normalizeStreams(month?.streams)) {
-        const dayKey = streamDayKey(stream);
-        if (!dayKey) continue;
-        const metrics = streamMetrics(stream);
-        const score = scoreFromMetrics(metrics);
-        if (score <= 0) continue;
-        for (const name of periodNames) {
-          if (dayKey < ranges[name].startKey || dayKey > ranges[name].endKey) continue;
-          for (const field of Object.keys(metrics)) totals[name][field] += metrics[field];
-          totals[name].score += score;
-        }
+    for (const [dayKey, metrics] of days) {
+      for (const name of periodNames) {
+        if (dayKey < ranges[name].startKey || dayKey > ranges[name].endKey) continue;
+        addTotals(totals[name], metrics);
       }
     }
     for (const name of periodNames) {
       if (totals[name].score <= 0) continue;
-      rows[name].push({
-        id: String(id),
-        pseudo,
-        avatar: String(data.avatarUrl || data.avatar || data.profile_image_url || ""),
-        ...totals[name],
-      });
+      rows[name].push({ id, pseudo, avatar, ...totals[name] });
     }
   }
   for (const name of periodNames) rows[name].sort(compareActivity);
   return rows;
 }
 
-module.exports = { buildActivityRankings, streamMetrics, scoreFromMetrics, compareActivity };
+function buildActivityRankings(docs = [], ranges = {}) {
+  return rankActivityProfiles(docs.map(doc => projectActivityProfile(doc)).filter(Boolean), ranges);
+}
+
+module.exports = { buildActivityRankings, projectActivityProfile, rankActivityProfiles, streamMetrics, scoreFromMetrics, compareActivity };
