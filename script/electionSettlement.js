@@ -6,6 +6,7 @@ const { writeOverlaySignal } = require("./overlay-state-signals.shared.cjs");
 
 const AUTO_CLOSE_DELAY = 48 * 60 * 60 * 1000;
 const HISTORY_PAGE_SIZE = 10;
+const GUARDIAN_CARD_ID = "guardian";
 
 function electionTimestampMillis(value) {
   if (typeof value?.toMillis === "function") return value.toMillis();
@@ -16,6 +17,25 @@ function electionTimestampMillis(value) {
 
 function discordId(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function cardsFromInventory(cards) {
+  if (Array.isArray(cards)) return cards;
+  if (!cards || typeof cards !== "object") return [];
+  return Object.entries(cards).map(([id, card]) =>
+    card && typeof card === "object" ? { ...card, id: card.id || id } : card
+  );
+}
+
+function cardToken(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function isGuardianElectionCard(card) {
+  return cardToken(card?.id) === GUARDIAN_CARD_ID ||
+    cardToken(card?.cardId) === GUARDIAN_CARD_ID ||
+    card?.isAlreadyWinGuardian === true ||
+    (cardToken(card?.section) === "discord" && cardToken(card?.title) === "gardien");
 }
 
 async function readLatestElectionWinner(tx, elections) {
@@ -99,7 +119,7 @@ async function publishElectionResult({ channel, electionId, result, isAuto, card
         await member.roles.add(role, "Gagnant de l'élection Gardien du Stream");
       }],
     );
-    if (cardNotifications) {
+    if (cardNotifications && result.cardGranted) {
       actions.push(["card-notification", () => cardNotifications.enqueueFollowerDoc(result.userRef)]);
     }
   }
@@ -142,34 +162,32 @@ async function finishElection({ db, election, channel, isAuto = false, cardNotif
       return cancelElection(tx, db, docRef, { endedAt, voterCount: voters.length, published });
     }
 
-    const cardDoc = await tx.get(db.collection("cards_collections").doc("guardian"));
-    if (!cardDoc.exists) throw new Error("cards_collections/guardian missing!");
-
     const { winnerId, userDoc } = winner;
     const { cards_generated: cards, ...winnerInfo } = userDoc.data();
     const winnerPseudo = winnerInfo.pseudo || winnerInfo.login || winnerInfo.user_login || userDoc.id;
-    const guardianCard = {
-      ...cardDoc.data(),
-      pseudo: winnerPseudo,
-      month: docId,
-      sentAt: endedAt.toISOString(),
-    };
-    const nextCards = Array.isArray(cards) ? [...cards] : [];
-    const existingIndex = nextCards.findIndex(
-      (card) => card && card.title === guardianCard.title && card.section === guardianCard.section,
-    );
-    if (existingIndex === -1) nextCards.push(guardianCard);
-    else nextCards[existingIndex] = { ...nextCards[existingIndex], ...guardianCard };
-
-    tx.update(docRef, { winnerId, endedAt, winnerInfo });
-    tx.update(userDoc.ref, {
-      cards_generated: nextCards,
+    const winnerPatch = {
       guardianWins: FieldValue.increment(1),
       guardianWonMonths: FieldValue.arrayUnion(docId),
       guardianLastWonAt: endedAt,
-    });
+    };
+    const ownedCards = cardsFromInventory(cards);
+    const cardGranted = !ownedCards.some(isGuardianElectionCard);
+    if (cardGranted) {
+      const cardDoc = await tx.get(db.collection("cards_collections").doc(GUARDIAN_CARD_ID));
+      if (!cardDoc.exists) throw new Error(`cards_collections/${GUARDIAN_CARD_ID} missing!`);
+      winnerPatch.cards_generated = [...ownedCards, {
+        ...cardDoc.data(),
+        id: GUARDIAN_CARD_ID,
+        pseudo: winnerPseudo,
+        month: docId,
+        sentAt: endedAt.toISOString(),
+      }];
+    }
+
+    tx.update(docRef, { winnerId, endedAt, winnerInfo });
+    tx.update(userDoc.ref, winnerPatch);
     writeOverlaySignal(tx, db, "guardian", { configChanged: true, now: time });
-    return { endedAt, winnerId, voterCount: voters.length, published, winnerPseudo, userRef: userDoc.ref };
+    return { endedAt, winnerId, voterCount: voters.length, published, winnerPseudo, userRef: userDoc.ref, cardGranted };
   }, { label: "election-finish" });
 
   if (result?.published) {

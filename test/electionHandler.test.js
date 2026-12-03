@@ -403,9 +403,64 @@ test("manual and automatic closure award once and keep the last winner out of th
   assert.equal(ctx.docs.get(FOLLOWER_PATH).guardianWins, 2);
   assert.deepEqual(ctx.docs.get(FOLLOWER_PATH).guardianWonMonths, [TEST_ELECTION_ID]);
   assert.equal(ctx.docs.get(FOLLOWER_PATH).cards_generated.length, 1);
+  assert.equal(ctx.docs.get(FOLLOWER_PATH).cards_generated[0].id, "guardian");
   assert.equal(ctx.actions.filter((action) => action === "signal").length, 1);
   assert.equal(ctx.actions.filter((action) => /nouveau Gardien/.test(action)).length, 1);
   assert.equal(ctx.actions.filter((action) => action === `role:${RETURNING}`).length, 1);
+  assert.equal(ctx.actions.filter((action) => action === "notify:returning").length, 1);
+});
+
+test("a new win preserves the existing Guardian card and only announces the election", async (t) => {
+  const original = {
+    month: "2026-09",
+    sentAt: "2026-10-01T10:00:00.000Z",
+    notifiedAt: "2026-10-01T10:00:01.000Z",
+    isAlreadyView: true,
+  };
+  const fixtures = [
+    ["legacy title and section", [{ ...original, title: "Gardien", section: "Discord" }]],
+    ["legacy flag", [{ ...original, title: "Gardien du Stream", isAlreadyWinGuardian: true }]],
+    ["canonical ID", [{ ...original, id: "guardian", title: "Ancien titre" }]],
+    ["legacy map", { guardian: { ...original, title: "Ancien titre" }, other: { title: "Autre carte" } }],
+  ];
+  for (const [name, cards] of fixtures) {
+    await t.test(name, async () => {
+      const ctx = fixture({
+        [`elections/${TEST_ELECTION_ID}`]: pollData(NOW - AUTO_CLOSE_DELAY, [RETURNING]),
+        [FOLLOWER_PATH]: { discord_id: RETURNING, guardianWins: 1, cards_generated: structuredClone(cards) },
+        [CARD_PATH]: { title: "Gardien", section: "Discord", isAlreadyView: false },
+      });
+
+      await settle(ctx);
+
+      const follower = ctx.docs.get(FOLLOWER_PATH);
+      assert.deepEqual(follower.cards_generated, cards);
+      assert.equal(follower.guardianWins, 2);
+      assert.deepEqual(follower.guardianWonMonths, [TEST_ELECTION_ID]);
+      assert.equal(follower.guardianLastWonAt.getTime(), NOW);
+      assert.equal(ctx.actions.filter((action) => /nouveau Gardien/.test(action)).length, 1);
+      assert.equal(ctx.actions.includes(`role:${RETURNING}`), true);
+      assert.equal(ctx.actions.includes("notify:returning"), false);
+    });
+  }
+});
+
+test("a first Guardian card preserves other cards stored in a legacy map", async () => {
+  const otherCard = { title: "Gardien Nv1", isAlreadyView: true };
+  const ctx = fixture({
+    [`elections/${TEST_ELECTION_ID}`]: pollData(NOW - AUTO_CLOSE_DELAY, [RETURNING]),
+    [FOLLOWER_PATH]: { discord_id: RETURNING, cards_generated: { badge_guardian_1: otherCard } },
+    [CARD_PATH]: { title: "Gardien", section: "Discord" },
+  });
+
+  await settle(ctx);
+
+  const { cards_generated: cards, guardianWins } = ctx.docs.get(FOLLOWER_PATH);
+  assert.equal(guardianWins, 1);
+  assert.equal(cards.length, 2);
+  assert.deepEqual(cards[0], { ...otherCard, id: "badge_guardian_1" });
+  assert.equal(cards[1].title, "Gardien");
+  assert.equal(cards[1].month, TEST_ELECTION_ID);
   assert.equal(ctx.actions.filter((action) => action === "notify:returning").length, 1);
 });
 
