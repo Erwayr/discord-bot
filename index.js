@@ -47,7 +47,7 @@ process.on("unhandledRejection", (reason, promise) => {
   console.error("❌ Unhandled Rejection at:", promise, "reason:", reason);
 });
 
-const { admin, db } = createFirebase({
+const { admin, db, electionWatchDb } = createFirebase({
   preferRest: config.firestore.preferRest,
 });
 
@@ -242,9 +242,10 @@ mountHttpRoutes({
   twitchEventSub,
 });
 
-registerDiscordEvents({
+const { stopElectionAutoClose } = registerDiscordEvents({
   client,
   db,
+  electionWatchDb,
   config,
   tokenManager,
   twitchEventSub,
@@ -286,6 +287,7 @@ async function shutdown(signal) {
       }
     }
     const tasks = [
+      ["Guardian elections", stopElectionAutoClose],
       ["Guardian costume grants", () => twitchChat.stopGuardianCostumeGrants?.()],
       ["Discord games", () => discordGameTracker.stop()],
       ["Twitch activity", () => twitchChat.shouldFlushLiveActivityOnShutdown?.()

@@ -4,6 +4,7 @@ const { Events, MessageFlags } = require("discord.js");
 const welcomeHandler = require("../script/welcomeHandler");
 const messageCountHandler = require("../script/messageCountHandler");
 const electionHandler = require("../script/electionHandler");
+const { startElectionAutoClose } = require("../script/electionAutoClose");
 const handleVoteChange = require("../script/handleVoteChange");
 const { maybeReplyToBooty } = require("../script/bootyResponder");
 const {
@@ -29,6 +30,7 @@ const {
 function registerDiscordEvents({
   client,
   db,
+  electionWatchDb,
   config,
   tokenManager,
   twitchEventSub,
@@ -41,7 +43,16 @@ function registerDiscordEvents({
   cardNotifications,
   discordGameTracker,
 }) {
-  client.once(Events.ClientReady, async () => {
+  let stopAutomaticClose;
+
+  async function onReady() {
+    stopAutomaticClose = startElectionAutoClose({
+      db,
+      watchDb: electionWatchDb,
+      client,
+      fallbackChannelId: config.discord.generalChannelId,
+      cardNotifications,
+    });
     // Presence initialization is independent of slow Twitch startup jobs.
     const gameTrackingReady = discordGameTracker?.start().catch((error) => {
       console.error("[discord-games] startup failed:", error?.message || error);
@@ -77,7 +88,8 @@ function registerDiscordEvents({
 
     await jobs.runClientReadyJobs();
     firestoreListeners.registerFirestoreListeners();
-  });
+  }
+  client.once(Events.ClientReady, onReady);
 
   client.on("raw", async (packet) => {
     if (packet.t !== "MESSAGE_CREATE") return;
@@ -397,6 +409,13 @@ function registerDiscordEvents({
   client.on(Events.GuildMemberRemove, (member) => track(discordGameTracker?.onPresence(null, {
     guild: member.guild, userId: member.id, user: member.user, status: "offline", activities: [],
   })));
+
+  return {
+    stopElectionAutoClose() {
+      client.off(Events.ClientReady, onReady);
+      stopAutomaticClose?.();
+    },
+  };
 }
 
 function loginDiscordClient({ client, token }) {

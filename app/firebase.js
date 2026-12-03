@@ -19,12 +19,16 @@ function createFirebase({ preferRest = true } = {}) {
     ignoreUndefinedProperties: true,
     preferRest,
   });
+  // Firestore switches a client's pool to gRPC when it opens a watch.
+  const electionWatchDb = preferRest
+    ? initializeFirestore(admin.initializeApp(firebaseApp.options, "guardian-election-watch"))
+    : db;
 
   console.log(
     `[firestore] transport prefere: ${preferRest ? "REST" : "gRPC"}`,
   );
 
-  return { admin, firebaseApp, db };
+  return { admin, firebaseApp, db, electionWatchDb };
 }
 
 module.exports = { createFirebase };

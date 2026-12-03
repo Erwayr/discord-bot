@@ -20,6 +20,7 @@ function fixture(stopGames) {
     process: { exit: (code) => calls.push(["exit", code]) },
     setTimeout: (callback, ms) => { deadlines.push({ callback, ms }); return { unref() {} }; },
     server: { close(callback) { calls.push(["server-close"]); callback(); } },
+    stopElectionAutoClose: () => calls.push(["elections-stop"]),
     discordGameTracker: { stop() { calls.push(["games-flush"]); return stopGames(); } },
     twitchChat: {
       stopLiveChestDraws: () => calls.push(["chests-stop"]),
@@ -38,7 +39,7 @@ test("a stalled game shutdown cannot delay stopping Twitch producers or its flus
   const pending = f.shutdown("SIGTERM");
   await Promise.resolve();
   assert.deepEqual(f.calls.map(([name]) => name), [
-    "chests-stop", "guardian-stop", "buffer-stop", "games-flush", "twitch-flush",
+    "chests-stop", "guardian-stop", "buffer-stop", "elections-stop", "games-flush", "twitch-flush",
   ]);
   assert.equal(f.deadlines[0].ms, 5000);
   assert.equal(f.calls.some(([name]) => name === "server-close"), false);
