@@ -47,6 +47,7 @@ const config = {
     channelId: process.env.TWITCH_CHANNEL_ID,
     moderatorId:
       process.env.TWITCH_MODERATOR_ID || process.env.TWITCH_CHANNEL_ID,
+    giveawaySenderId: String(process.env.TWITCH_GIVEAWAY_SENDER_ID || "").trim(),
     channelLogin: process.env.TWITCH_CHANNEL_LOGIN || "erwayr",
     webhookSecret: process.env.WEBHOOK_SECRET,
     internalApiKey: process.env.INTERNAL_API_KEY,

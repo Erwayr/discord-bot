@@ -4,6 +4,10 @@ const axios = require("axios");
 const tmi = require("tmi.js");
 const { isExcludedLogin } = require("../helper/excludedUsers");
 const { createLiveChestDraws } = require("../script/liveChestDraws");
+const { createLiveGiveawayChat, createLiveGiveawayFollowerCheck, parseHelixStream } = require("../script/liveGiveaways");
+const { createLiveGiveawayStore } = require("../script/live-giveaways.shared.cjs");
+const { createLiveGiveawayChatOutbox } = require("../script/liveGiveawayChatOutbox");
+const { createLiveGiveawayChatTransport } = require("../script/liveGiveawayChatTransport");
 const { createGuardianLive } = require("../script/guardianLive");
 const { createGuardianCostumeGrants } = require("../script/guardianCostumeGrants");
 const { createTwitchChatCommands } = require("../script/twitchChatCommands");
@@ -178,6 +182,35 @@ function createTwitchChat({
     },
   });
 
+  async function getLiveGiveawayState() {
+    const { data } = await helix({
+      url: "https://api.twitch.tv/helix/streams",
+      params: { user_id: config.twitch.channelId, first: 1 },
+    });
+    return parseHelixStream(data, config.twitch.channelId);
+  }
+
+  const liveGiveawayChat = createLiveGiveawayChat({
+    store: createLiveGiveawayStore({ db }),
+    broadcasterId: config.twitch.channelId,
+    broadcasterLogin: config.twitch.channelLogin,
+    senderId: config.twitch.moderatorId,
+    getFollowedAt: createLiveGiveawayFollowerCheck({ helix, broadcasterId: config.twitch.channelId }),
+    getLiveState: getLiveGiveawayState,
+  });
+  const liveGiveawayChatOutbox = createLiveGiveawayChatOutbox({
+    db,
+    getLiveState: getLiveGiveawayState,
+    transport: createLiveGiveawayChatTransport({
+      broadcasterId: config.twitch.channelId,
+      moderatorId: config.twitch.moderatorId,
+      senderId: config.twitch.giveawaySenderId,
+      clientId: config.twitch.clientId,
+      clientSecret: config.twitch.clientSecret,
+      moderatorHelix: helix,
+    }),
+  });
+
   const liveActivityBuffer = createLiveActivityBuffer({
     questStore,
     flushMode: config.twitchLiveActivity?.flushMode,
@@ -259,6 +292,10 @@ function createTwitchChat({
     const login = (tags.username || "").toLowerCase();
     if (!login) return;
     if (isExcludedLogin(login)) return;
+
+    if (await liveGiveawayChat.handleMessage({
+      channel, tags, message: msg, login, displayName: tags["display-name"],
+    })) return;
 
     try {
       const result = await guardianLive.handleMessage({ message: msg, login, displayName: tags["display-name"] || login, tags });
@@ -514,6 +551,8 @@ function createTwitchChat({
     });
     guardianLive.start();
     liveChestDraws.start();
+    liveGiveawayChat.start();
+    liveGiveawayChatOutbox.start();
     liveActivityBuffer.start();
     tmiClient.connect().catch(console.error);
     return tmiClient;
@@ -525,6 +564,8 @@ function createTwitchChat({
     stopGuardianLive: guardianLive.stop,
     stopGuardianCostumeGrants: guardianCostumeGrants.stop,
     stopLiveChestDraws: liveChestDraws.stop,
+    stopLiveGiveawayChat: liveGiveawayChat.stop,
+    stopLiveGiveawayChatOutbox: liveGiveawayChatOutbox.stop,
     tmiClient,
     refreshChannelEmotes,
     refreshChannelEmotesThrottled,

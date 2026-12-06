@@ -1,6 +1,6 @@
 "use strict";
 const { randomUUID } = require("node:crypto");
-const SIGNAL_IDS = Object.freeze(["guardian", "live_chests"]);
+const SIGNAL_IDS = Object.freeze(["guardian", "live_chests", "live_giveaway"]);
 const SESSION_MS = 15 * 60_000;
 const RENEW_MS = 12 * 60_000;
 function signalRef(db, kind) {

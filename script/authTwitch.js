@@ -1,5 +1,6 @@
 // ./script/authTwitch.js
 const axios = require("axios");
+const { createLiveGiveawayChatGrant, GRANT_PURPOSE } = require("./liveGiveawayChatGrant");
 const crypto = require("crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 
@@ -144,9 +145,12 @@ function mountTwitchAuth(
     clientId = process.env.TWITCH_CLIENT_ID,
     clientSecret = process.env.TWITCH_CLIENT_SECRET,
     redirectUri = process.env.TWITCH_REDIRECT_URI,
+    giveawayChat,
   } = {}
 ) {
   const statesRef = db.collection("oauth_states");
+  const chatGrant = createLiveGiveawayChatGrant({ db, statesRef, clientId, redirectUri, giveawayChat });
+  if (giveawayChat) app.post("/internal/twitch/giveaway-chat-grant", chatGrant.start);
 
   // 1) /auth/twitch/start?set=core|broad&force=0|1  (default=broad, force=1)
   app.get("/auth/twitch/start", async (req, res) => {
@@ -180,12 +184,20 @@ function mountTwitchAuth(
   // 2) /auth/twitch/callback?code=...&state=...
   app.get("/auth/twitch/callback", async (req, res) => {
     const settingsRef = db.doc(docPath);
+    let isChatGrant = false;
     try {
       const { code, state } = req.query;
       if (!code || !state) return res.status(400).send("Missing code or state");
 
-      const stateSnap = await statesRef.doc(state).get();
+      const stateRef = statesRef.doc(state);
+      const stateSnap = await stateRef.get();
       if (!stateSnap.exists) return res.status(400).send("Invalid state");
+      isChatGrant = stateSnap.data()?.purpose === GRANT_PURPOSE;
+      const grant = isChatGrant ? await chatGrant.consume(stateRef) : null;
+      if (isChatGrant) {
+        res.set("Cache-Control", "no-store");
+        if (!grant) return res.status(400).send("L’autorisation du tirage a expiré. Demande un nouveau lien.");
+      }
 
       // Échange code ↔ token (x-www-form-urlencoded)
       const tokenBody = new URLSearchParams({
@@ -226,6 +238,13 @@ function mountTwitchAuth(
         validated = validate.data || null;
       } catch (_) {
         // si 401/timeout, on garde expires_in de la réponse précédente
+      }
+
+      if (isChatGrant) {
+        if (!chatGrant.matches(grant, validated)) {
+          return res.status(403).send("Reconnecte-toi avec le compte Twitch prévu et accorde les droits demandés.");
+        }
+        return res.status(200).send("Autorisation du chat du tirage validée. Tu peux fermer cette page.");
       }
 
       const atTtl = validated?.expires_in ?? expires_in ?? 3600;
@@ -270,7 +289,7 @@ function mountTwitchAuth(
 
       // On invalide le state pour éviter toute réutilisation
       try {
-        await statesRef.doc(state).delete();
+        await stateRef.delete();
       } catch (_) {}
 
       const login = validated?.login || validated?.user_id || "inconnu";
@@ -285,6 +304,7 @@ function mountTwitchAuth(
          </body></html>`
       );
     } catch (e) {
+      if (isChatGrant) return res.status(503).send("Twitch n’a pas confirmé les droits du tirage. Demande un nouveau lien.");
       const msg = e?.response?.data || e.message;
       // On n'efface le state qu'en cas de succès; en cas d'erreur on le garde pour debug.
       return res.status(500).send("Auth error: " + JSON.stringify(msg));

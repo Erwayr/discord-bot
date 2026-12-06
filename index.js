@@ -279,7 +279,7 @@ async function shutdown(signal) {
   setTimeout(() => process.exit(0), 5000).unref();
   console.log(`[shutdown] ${signal} received, flushing live activity...`);
   try {
-    for (const method of ["stopLiveChestDraws", "stopGuardianLive", "stopLiveActivityBuffer"]) {
+    for (const method of ["stopLiveChestDraws", "stopLiveGiveawayChat", "stopLiveGiveawayChatOutbox", "stopGuardianLive", "stopLiveActivityBuffer"]) {
       try {
         twitchChat[method]?.();
       } catch (error) {

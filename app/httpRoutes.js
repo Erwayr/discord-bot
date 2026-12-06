@@ -109,6 +109,11 @@ function mountHttpRoutes({ app, db, client, config, authHealth, twitchEventSub }
     clientId: config.twitch.clientId,
     clientSecret: config.twitch.clientSecret,
     redirectUri: config.twitch.oauthRedirect,
+    giveawayChat: {
+      senderId: config.twitch.giveawaySenderId,
+      channelId: String(config.twitch.channelId || ""),
+      internalApiKey: config.twitch.internalApiKey,
+    },
   });
 
   app.get("/internal/twitch/access-token", async (req, res) => {
