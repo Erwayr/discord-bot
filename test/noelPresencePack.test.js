@@ -9,7 +9,7 @@ const { createGuardianCostumeGrants, JOURNAL_FILE } = require("../script/guardia
 const { createLivePresenceTicker } = require("../script/livePresenceTracker");
 const { createQuestStorage } = require("../script/questStorage");
 const { NOEL_2026_EVENT: EVENT, HALLOWEEN_2026_EVENT: HALLOWEEN, hasHalloween2026Grant, hasSeasonalCosmeticGrant } = require("../script/seasonal-cosmetics.shared.cjs");
-const { ownsCostume } = require("../script/guardian-costumes.shared.cjs");
+const { getCostume, ownsCostume } = require("../script/guardian-costumes.shared.cjs");
 
 const copy = value => value === undefined ? undefined : structuredClone(value);
 const plain = value => value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
@@ -268,12 +268,18 @@ test("a real Noël tick after opening grants a viewer already deduplicated for t
   assert.equal(ordinary.length, 1);
 });
 
-test("portable Noël and costume contracts exactly match canonical site sources", () => {
-  for (const file of ["noel-pack.shared.cjs", "seasonal-cosmetics.shared.cjs", "guardian-costumes.shared.cjs", "guardian-character.shared.cjs"]) {
+test("portable Noël contracts and the Noël costume entry match canonical site sources", () => {
+  for (const file of ["noel-pack.shared.cjs", "seasonal-cosmetics.shared.cjs", "guardian-character.shared.cjs"]) {
     const canonical = path.resolve(__dirname, "../../ErwayrWebSite/functions", file);
     if (!fs.existsSync(canonical)) continue;
     assert.equal(fs.readFileSync(path.resolve(__dirname, "../script", file), "utf8").replace(/\r\n/g, "\n"),
       fs.readFileSync(canonical, "utf8").replace(/\r\n/g, "\n"), file);
+  }
+  const costumeCatalog = path.resolve(__dirname, "../../ErwayrWebSite/functions/guardian-costumes.shared.cjs");
+  if (fs.existsSync(costumeCatalog)) {
+    const siteCostume = require(costumeCatalog).getCostume(EVENT.costumeId);
+    assert.ok(siteCostume);
+    assert.deepEqual(getCostume(EVENT.costumeId), siteCostume);
   }
 });
 

@@ -29,11 +29,11 @@ const COSTUMES = Object.freeze([Object.freeze({
 }), Object.freeze({
   id: NOEL_COSTUME_ID, eventId: NOEL_2026_EVENT.id,
   title: "Lutin de Noël", label: "Lutin de Noël", edition: 2026,
-  description: "Un lutin complet à tête et oreilles pointues, bonnet rouge et vert, clochettes et tenue festive, édition Noël 2026.",
+  description: "Manteau d’artisan vert sapin, revers bordeaux, fermoirs en laiton et bonnet à clochette. Ton visage et ta coiffure restent visibles.",
   model: "assets/guardian/costumes/noel-2026/costume.glb",
   thumbnail: "assets/guardian/costumes/noel-2026/preview.webp",
   fallback: "assets/guardian/costumes/noel-2026/fallback.png",
-  appearanceMode: "full-body", acquisitionMode: "event-reward",
+  appearanceMode: "clothes", hideHair: false, animateNativeHair: true, acquisitionMode: "event-reward",
 }), Object.freeze({
   id: COMMUNITY_BUS_DRIVER_COSTUME_ID,
   title: "Chauffeur de la commu", label: "Chauffeur de la commu",
