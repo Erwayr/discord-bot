@@ -5,6 +5,7 @@ const { commitBatchWithRetry } = require("../helper/firestoreRetry");
 const { recalculateCommunityLevelRanks } = require("../script/communityLevel");
 const { shortText } = require("./textUtils");
 const { createMonthlyPodiumRewards } = require("../script/monthlyPodiumRewards");
+const { createMyStreamerNewsPublisher } = require("./myStreamerNewsPublisher");
 const { activateLiveRewards } = require("../script/liveRewardsActivation");
 const { PODIUM_TIMEZONE } = require("../script/podium-periods.shared.cjs");
 const { MONTHLY_PODIUM_FIRST_MONTH } = require("../script/monthly-podium-rewards.shared.cjs");
@@ -40,6 +41,14 @@ function createJobs({
   let monthlyRewardsRequested = true;
   let lastLiveStateAt = 0;
   let liveRewardsActivated = false;
+  const myStreamerNews = config.discord?.myStreamerNewsChannelId
+    ? createMyStreamerNewsPublisher({
+      db,
+      client,
+      channelId: config.discord.myStreamerNewsChannelId,
+      guildId: config.discord.guildId,
+    })
+    : null;
   const monthlyRewards = config.monthlyPodiumRewards?.enabled
     ? createMonthlyPodiumRewards({ db, ensureActivitySaved: async () => {
       if (offlineStreak < config.timing.offlineConfirmTicks ||
@@ -524,6 +533,13 @@ function createJobs({
   }
 
   async function runClientReadyJobs() {
+    if (myStreamerNews) {
+      const publishNews = () => myStreamerNews.drain().catch((error) => {
+        console.error("[mystreamer-news] collection read failed:", error?.code || error?.message);
+      });
+      cron.schedule("* * * * *", publishNews);
+      void publishNews();
+    }
     const chestCards = await ensureDailyChestCardTemplates(db).catch((e) => {
       console.error(
         "[daily-chest-cards] template provisioning failed:",

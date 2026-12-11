@@ -29,6 +29,8 @@ const config = {
       process.env.BOOTY_CHANNEL_ID || "948504568969449513",
     announcementChannelId:
       process.env.ANNOUNCEMENT_CHANNEL_ID || "827682574024966194",
+    myStreamerNewsChannelId:
+      process.env.MYSTREAMER_NEWS_CHANNEL_ID || "1580861592415895572",
     clipChannelId:
       process.env.CLIP_CHANNEL_ID ||
       process.env.clip_channel_id ||
