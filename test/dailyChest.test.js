@@ -5,7 +5,6 @@ const { test } = require("node:test");
 const { MessageFlags } = require("discord.js");
 
 const {
-  buildDailyChestAnimationFrames,
   buildDailyChestEmbed,
   buildDailyChestStatsEmbed,
   forcedDailyChestTestReward,
@@ -22,13 +21,6 @@ const {
   DAILY_CHEST_STATS_COMMAND_NAME,
   slashCommandPayloads,
 } = require("../app/slashCommands");
-
-const DAILY_CHEST_STATS_FIELD_NAMES = Object.freeze({
-  openings: "\uD83D\uDCCA Ouvertures",
-  special: "\uD83C\uDF81 Coffres speciaux",
-  gains: "\u2666\uFE0F Gains cumules",
-  last: "\uD83D\uDD13 Dernier coffre",
-});
 
 function clone(value) {
   if (value == null) return value;
@@ -280,7 +272,9 @@ function chestCardTemplate(id) {
 }
 
 function embedField(embed, name) {
-  return (embed.fields || []).find((field) => field.name === name);
+  const field = embed.fields.find((item) => item.name.includes(name));
+  assert.ok(field, `missing field: ${name}`);
+  return field.value;
 }
 
 test("daily chest stats slash command is registered with optional member option", () => {
@@ -346,11 +340,9 @@ test("daily chest slash command is allowed in log channel", async () => {
   const interaction = {
     channelId: "log-channel",
     user: { id: "111111111111111111" },
-    replied: false,
-    deferred: false,
-    async deferReply(payload) {
-      this.deferred = true;
-      this.deferPayload = payload;
+    async reply(payload) {
+      this.replied = true;
+      this.initial = payload;
     },
     async editReply(payload) {
       edits.push(payload);
@@ -360,9 +352,11 @@ test("daily chest slash command is allowed in log channel", async () => {
   const result = await handleDailyChestInteraction(interaction, db, BASE_CONFIG);
 
   assert.equal(result.status, "profile_missing");
-  assert.equal(interaction.deferPayload, undefined);
+  assert.equal(interaction.initial.files[0].name, "quest-chest-opening.gif");
   assert.equal(edits.length, 1);
-  assert.match(String(edits[0]), /Profil introuvable/);
+  assert.match(edits[0].content, /Profil introuvable/);
+  assert.deepEqual(edits[0].attachments, []);
+  assert.deepEqual(edits[0].embeds, []);
 });
 
 test("daily chest stats slash command is restricted to chest and log channels", async () => {
@@ -495,47 +489,22 @@ test("daily chest stats slash command renders current member stats without write
   assert.equal(db.calls.runTransactions, 0);
   assert.equal(db.calls.txUpdates.length, 0);
   assert.equal(db.calls.txSets.length, 0);
-  assert.match(finalEmbed.title, /Stats coffre de Alice/);
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.openings).value,
-    /Historique: \*\*12\*\*/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.openings).value,
-    /Suivies: \*\*4\*\*/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.special).value,
-    /Rares: \*\*1\*\*/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.special).value,
-    /Legendaires: \*\*1\*\*/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /287 \u2666\uFE0F POPS/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /200 \u2728 EXP/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /\+11% \uD83C\uDF40/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.last).value,
-    /2026-06-16/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.last).value,
-    /\+150/,
-  );
-  assert.match(
-    embedField(finalEmbed, DAILY_CHEST_STATS_FIELD_NAMES.last).value,
-    /\+1%/,
-  );
+  assert.match(finalEmbed.title, /Coffres · Alice/);
+  assert.match(finalEmbed.thumbnail.url, /epic-v2-open\.webp$/);
+  assert.equal(finalEmbed.thumbnail.url, `attachment://${edits.at(-1).files[0].name}`);
+  assert.match(embedField(finalEmbed, "Ouvertures"), /\*\*12\*\* au total\n\*\*4\*\* suivies/);
+  const special = embedField(finalEmbed, "Coffres spéciaux");
+  assert.match(special, /1 rare\n/);
+  assert.match(special, /1 légendaire\n/);
+  assert.match(special, /2 à gains multiples/);
+  const totals = embedField(finalEmbed, "Gains cumulés");
+  assert.match(totals, /287 POPS/);
+  assert.match(totals, /200 EXP/);
+  assert.match(totals, /\+11 %/);
+  const last = embedField(finalEmbed, "Dernier coffre · 16/06/2026");
+  assert.match(last, /\+150 POPS/);
+  assert.match(last, /\+1 %/);
+  assert.match(finalEmbed.footer.text, /13\/06\/2026/);
 });
 
 test("daily chest stats slash command can target another member", async () => {
@@ -584,7 +553,9 @@ test("daily chest stats slash command can target another member", async () => {
   assert.equal(result.targetDiscordId, "222222222222222222");
   assert.equal(result.profile.displayName, "Bob");
   assert.equal(db.calls.queries[0].filters[0].value, "222222222222222222");
-  assert.match(finalEmbed.title, /Stats coffre de Bob/);
+  assert.match(finalEmbed.title, /Coffres · Bob/);
+  assert.match(finalEmbed.thumbnail.url, /closed\.webp$/);
+  assert.match(embedField(finalEmbed, "Dernier coffre"), /Aucun gain enregistré/);
 });
 
 test("daily chest stats embed supports profiles without tracked stats", () => {
@@ -600,39 +571,15 @@ test("daily chest stats embed supports profiles without tracked stats", () => {
     { username: "AliceDiscord" },
   ).toJSON();
 
-  assert.match(embed.title, /Stats coffre de Alice/);
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.openings).value,
-    /Historique: \*\*3\*\*/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.openings).value,
-    /Suivies: \*\*0\*\*/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.special).value,
-    /Rares: \*\*0\*\*/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.special).value,
-    /Legendaires: \*\*0\*\*/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /0 \u2666\uFE0F POPS/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /0 \u2728 EXP/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.gains).value,
-    /\+0% \uD83C\uDF40/,
-  );
-  assert.match(
-    embedField(embed, DAILY_CHEST_STATS_FIELD_NAMES.last).value,
-    /\+5 \u2666\uFE0F POPS/,
-  );
+  assert.match(embed.title, /Coffres · Alice/);
+  assert.match(embedField(embed, "Ouvertures"), /\*\*3\*\* au total\n\*\*0\*\* suivie/);
+  assert.match(embedField(embed, "Coffres spéciaux"), /0 rare/);
+  assert.match(embedField(embed, "Coffres spéciaux"), /0 légendaire/);
+  const totals = embedField(embed, "Gains cumulés");
+  assert.match(totals, /0 POPS/);
+  assert.match(totals, /0 EXP/);
+  assert.match(totals, /\+0 %/);
+  assert.match(embedField(embed, "Dernier coffre"), /\+5 POPS/);
 });
 
 test("daily chest keeps the existing reward probabilities", () => {
@@ -705,7 +652,7 @@ for (const { tier, roll, min, max } of [
       assert.deepEqual(claim.rewards, result.rewards);
       assert.deepEqual(transaction.rewards, result.rewards);
       assert.deepEqual(doc.dailyChest.lastRewards, result.rewards);
-      assert.ok(embed.description.includes(`+${amount} \u2666\uFE0F POPS`));
+      assert.ok(embed.description.includes(`♦️ **+${amount} POPS**`));
       assert.equal(db.data("participants/alice").pops, undefined);
     });
   }
@@ -857,36 +804,15 @@ test("daily chest legendary POPS are drawn once before a transaction retry", asy
   assert.equal(result.rewards.find((reward) => reward.type === "pops").amount, 700);
 });
 
-test("daily chest POPS embed uses casino panel and ruby icon", () => {
-  const embed = buildDailyChestEmbed(
-    {
-      dayKey: "2026-06-16",
-      profile: { displayName: "Alice" },
-      reward: { type: "pops", tier: "small", amount: 37 },
-      rewardResult: {
-        reward: { type: "pops", tier: "small", amount: 37 },
-      },
-    },
-    { username: "Alice" },
-  ).toJSON();
+test("daily chest POPS card puts the gain first without the casino grid", () => {
+  const embed = buildDailyChestEmbed({
+    reward: { type: "pops", tier: "small", amount: 37 },
+  }).toJSON();
 
-  const fields = embed.fields || [];
-  assert.match(embed.description, /```text/);
-  assert.match(embed.description, /\+==============================\+/);
-  assert.match(embed.description, /COFFRE PETIT GAIN/);
-  assert.match(embed.description, /\| GAIN\s+\|/);
-  assert.doesNotMatch(embed.description, /TIRAGE/);
-  assert.doesNotMatch(embed.description, /RARET/);
-  assert.doesNotMatch(embed.description, /JACKPOT/);
-  assert.match(embed.description, /\+37/);
-  assert.match(embed.description, /\u2666/);
-  assert.match(embed.description, /\u2666\uFE0F POPS/);
-  assert.equal(
-    fields.some((field) => field.name.includes("Impact")),
-    false,
-  );
-  assert.equal(fields.length, 0);
-  assert.doesNotMatch(JSON.stringify(embed), /Tirage de/);
+  assert.equal(embed.title, "🔹 Coffre runique");
+  assert.equal(embed.color, 0x67e8f9);
+  assert.equal(embed.description, "♦️ **+37 POPS**");
+  assert.doesNotMatch(JSON.stringify(embed), /Tirage de|JACKPOT|\x60\x60\x60|Impact/);
 });
 
 test("daily chest stats do not backfill existing total openings", async () => {
@@ -917,12 +843,8 @@ test("daily chest stats do not backfill existing total openings", async () => {
   assert.equal(doc.dailyChest.totalOpenings, 6);
   assert.equal(doc.dailyChest.stats.trackedOpenings, 1);
   assert.equal(doc.dailyChest.stats.startedDay, "2026-06-16");
-  assert.match(embed.description, /BILAN COFFRES/);
-  assert.match(embed.description, /\| Ouverts\s+\| 6\s+\|/);
-  assert.match(embed.description, /\| Rares\s+\| 0\s+\|/);
-  assert.match(embed.description, /\| Legendaires\s+\| 0\s+\|/);
-  assert.match(embed.description, /\| Total POPS\s+\| 0 \u2666\uFE0F\s+\|/);
-  assert.match(embed.description, /\| Total EXP\s+\| 0 \u2728\s+\|/);
+  assert.match(embed.footer.text, /6 ouvertures.*0 rare.*0 légendaire/);
+  assert.deepEqual(result.stats.totals, { pops: 0, xp: 0, questBonusPct: 0 });
   assert.doesNotMatch(embed.description, /Suivis/);
 });
 
@@ -1027,18 +949,12 @@ test("daily chest real embed includes compact user stats", () => {
     { username: "Alice" },
   ).toJSON();
 
-  assert.match(embed.description, /BILAN COFFRES/);
-  assert.match(embed.description, /\| Ouverts\s+\| 12\s+\|/);
-  assert.doesNotMatch(embed.description, /Suivis/);
-  assert.match(embed.description, /\| Rares\s+\| 1\s+\|/);
-  assert.match(embed.description, /\| Legendaires\s+\| 1\s+\|/);
-  assert.match(embed.description, /\| Total POPS\s+\| 287 \u2666\uFE0F\s+\|/);
-  assert.match(embed.description, /\| Total EXP\s+\| 200 \u2728\s+\|/);
-  assert.match(embed.description, /\+11% \uD83C\uDF40/);
-  assert.equal(embed.footer, undefined);
+  assert.match(embed.footer.text, /12 ouvertures.*1 rare.*1 légendaire/);
+  assert.doesNotMatch(embed.footer.text, /1 rares|1 légendaires/);
+  assert.equal(embed.description, "♦️ **+37 POPS**");
 });
 
-test("daily chest embed uses distinct visual frames by reward tier", () => {
+test("daily chest cards identify rare and legendary rewards and list each gain", () => {
   const rareEmbed = buildDailyChestEmbed(
     {
       dayKey: "2026-06-16",
@@ -1063,36 +979,20 @@ test("daily chest embed uses distinct visual frames by reward tier", () => {
     { username: "Alice" },
   ).toJSON();
 
-  assert.match(rareEmbed.description, /\+\*{30}\+/);
-  assert.match(rareEmbed.description, /COFFRE RARE/);
-  assert.match(rareEmbed.description, /\uD83D\uDC8E/);
-  assert.equal((rareEmbed.description.match(/\| GAIN\s+\|/g) || []).length, 2);
-  assert.match(rareEmbed.description, /\+1%/);
-  assert.doesNotMatch(rareEmbed.description, /JACKPOT/);
-  assert.doesNotMatch(rareEmbed.description, /TIRAGE/);
-
-  assert.match(legendaryEmbed.description, /\+#{30}\+/);
-  assert.match(legendaryEmbed.description, /COFFRE LEGENDAIRE/);
-  assert.match(legendaryEmbed.description, /\uD83D\uDC51/);
-  assert.equal(
-    (legendaryEmbed.description.match(/\| GAIN\s+\|/g) || []).length,
-    3,
-  );
-  assert.match(legendaryEmbed.description, /\+10%/);
-  assert.match(legendaryEmbed.description, /\+250/);
-  assert.match(legendaryEmbed.description, /\+200/);
-  assert.doesNotMatch(legendaryEmbed.description, /JACKPOT/);
-  assert.doesNotMatch(legendaryEmbed.description, /TIRAGE/);
-});
-
-test("daily chest animation frames do not include player draw title", () => {
-  const frames = buildDailyChestAnimationFrames({
-    reward: { type: "exp", tier: "small", amount: 15 },
-    rng: () => 0.2,
-  });
-
-  assert.ok(frames.length >= 5);
-  assert.doesNotMatch(frames.join("\n"), /Tirage de/);
+  assert.equal(rareEmbed.title, "💎 Coffre rare");
+  assert.equal(rareEmbed.color, 0xc084fc);
+  assert.deepEqual(rareEmbed.description.split("\n"), [
+    "♦️ **+150 POPS**",
+    "🍀 **+1 %** de progression de quête",
+  ]);
+  assert.equal(legendaryEmbed.title, "👑 Coffre légendaire");
+  assert.equal(legendaryEmbed.color, 0xfacc15);
+  assert.deepEqual(legendaryEmbed.description.split("\n").slice(-3), [
+    "🍀 **+10 %** de progression de quête",
+    "♦️ **+250 POPS**",
+    "✨ **+200 EXP**",
+  ]);
+  assert.doesNotMatch(legendaryEmbed.description, /JACKPOT|TIRAGE|\x60\x60\x60/);
 });
 
 test("daily chest nothing embed appends laughing emoji to funny message", () => {
@@ -1110,8 +1010,8 @@ test("daily chest nothing embed appends laughing emoji to funny message", () => 
   ).toJSON();
 
   assert.match(embed.description, /Rien, mais avec panache\. \uD83D\uDE02$/);
-  assert.match(embed.description, /\+-{30}\+/);
-  assert.match(embed.description, /\|\s+COFFRE\s+\|/);
+  assert.equal(embed.title, "💨 Coffre vide");
+  assert.equal(embed.color, 0x94a3b8);
   assert.doesNotMatch(embed.description, /Commun/);
   assert.doesNotMatch(embed.description, /TIRAGE/);
 });
@@ -1201,7 +1101,7 @@ test("daily chest does not double credit the same day", async () => {
   assert.equal(db.calls.txSets.length, 0);
 });
 
-test("daily chest slash command shows remaining time when already opened", async () => {
+test("daily chest already opened displays the next reset as a Discord countdown", async () => {
   const db = new FakeDb({
     "followers_all_time/alice": follower(),
   });
@@ -1218,11 +1118,8 @@ test("daily chest slash command shows remaining time when already opened", async
   const interaction = {
     channelId: "1516374903203565621",
     user: { id: "111111111111111111" },
-    replied: false,
-    deferred: false,
-    async deferReply(payload) {
-      this.deferred = true;
-      this.deferPayload = payload;
+    async reply() {
+      this.replied = true;
     },
     async editReply(payload) {
       edits.push(payload);
@@ -1237,10 +1134,12 @@ test("daily chest slash command shows remaining time when already opened", async
   );
 
   assert.equal(result.status, "already_opened");
-  assert.equal(interaction.deferPayload, undefined);
   assert.equal(edits.length, 1);
-  assert.match(String(edits[0]), /Coffre deja ouvert aujourd'hui/);
-  assert.match(String(edits[0]), /Alice, reviens dans 14 h\./);
+  assert.match(edits[0].content, /Coffre déjà ouvert aujourd’hui/);
+  const reset = Date.parse("2026-06-17T00:00:00Z") / 1000;
+  assert.ok(edits[0].content.includes(`<t:${reset}:R>`));
+  assert.ok(edits[0].content.includes(`<t:${reset}:t>`));
+  assert.deepEqual(edits[0].attachments, []);
   assert.equal(db.calls.txUpdates.length, 0);
   assert.equal(db.calls.txSets.length, 0);
 });
@@ -1619,26 +1518,12 @@ test("daily chest test message renders preview without Firestore dependencies", 
   assert.equal(sentMessages.length, 1);
   const finalEdit = sentMessages[0].edits.at(-1);
   const finalEmbed = finalEdit.embeds[0].toJSON();
-  assert.match(String(finalEdit.content), /aucun gain applique/);
   assert.equal(finalEdit.embeds.length, 1);
-  assert.match(finalEmbed.description, /```text/);
-  assert.match(finalEmbed.description, /\+#{30}\+/);
-  assert.match(finalEmbed.description, /COFFRE LEGENDAIRE/);
-  assert.match(finalEmbed.description, /\+10%/);
-  assert.match(finalEmbed.description, /\+640/);
-  assert.match(finalEmbed.description, /\+200/);
-  assert.equal(
-    (finalEmbed.description.match(/\| GAIN\s+\|/g) || []).length,
-    3,
-  );
-  assert.match(finalEmbed.description, /\| GAIN\s+\|/);
-  assert.doesNotMatch(finalEmbed.description, /TIRAGE/);
-  assert.doesNotMatch(finalEmbed.description, /RARET/);
-  assert.doesNotMatch(finalEmbed.description, /Commun/);
-  assert.doesNotMatch(finalEmbed.description, /JACKPOT/);
-  assert.doesNotMatch(finalEmbed.description, /BILAN COFFRES/);
-  assert.doesNotMatch(finalEmbed.description, /Ouverts/);
-  assert.doesNotMatch(finalEmbed.description, /Suivis/);
-  assert.equal((finalEmbed.fields || []).length, 0);
-  assert.ok(sentMessages[0].edits.length >= 5);
+  assert.equal(finalEmbed.title, "👑 Coffre légendaire");
+  assert.match(finalEmbed.footer.text, /Aucun gain appliqué/);
+  assert.match(finalEmbed.description, /\+10 %/);
+  assert.match(finalEmbed.description, /\+640 POPS/);
+  assert.match(finalEmbed.description, /\+200 EXP/);
+  assert.doesNotMatch(JSON.stringify(finalEmbed), /ouvertures|TIRAGE|JACKPOT/i);
+  assert.equal(sentMessages[0].edits.length, 1);
 });

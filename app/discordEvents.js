@@ -351,7 +351,7 @@ function registerDiscordEvents({
     if (command === "!coffretest" || command === "!chesttest") {
       if (message.channelId !== config.discord.logChannelId) {
         await message.reply(
-          "âŒ Cette commande de test est disponible uniquement dans le salon logs.",
+          "❌ Le test du coffre est réservé au salon des logs.",
         );
         return;
       }
@@ -359,7 +359,7 @@ function registerDiscordEvents({
       const canRun = message.member?.permissions?.has("ManageGuild");
       if (!canRun) {
         await message.reply(
-          "âŒ Tu n'as pas la permission pour tester le coffre.",
+          "❌ Tu n’as pas la permission de tester le coffre.",
         );
         return;
       }
@@ -373,7 +373,7 @@ function registerDiscordEvents({
       } catch (e) {
         console.error("[daily-chest] test command failed:", e?.message || e);
         await message.reply(
-          `âŒ Impossible de generer le test coffre: ${
+          `❌ Impossible de générer l’aperçu du coffre. ${
             e?.message || "erreur inconnue"
           }`,
         );

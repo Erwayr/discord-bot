@@ -3,7 +3,15 @@ const { questCycleView, cyclePatch, cycleSummary } = require("./quest-cycle.logi
 "use strict";
 
 const { randomUUID } = require("node:crypto");
-const { EmbedBuilder, MessageFlags } = require("discord.js");
+const { MessageFlags } = require("discord.js");
+const {
+  buildDailyChestEmbed,
+  buildDailyChestStatsEmbed: buildStatsCard,
+  showDailyChestCard,
+  showChestOpening,
+  revealDailyChest,
+  textOnly,
+} = require("./dailyChestPresentation");
 const { runTransactionWithRetry } = require("../helper/firestoreRetry");
 const { applyFlatCommunityLevelXp } = require("./communityLevel");
 const { buildDailyChestCardUnlocks } = require("./dailyChestCards");
@@ -13,43 +21,10 @@ const POPS_SCHEMA_VERSION = 1;
 const DAILY_CHEST_TRANSACTION_TYPE = "daily_chest";
 const DAILY_CHEST_TRANSACTION_SOURCE = "discord_daily_chest";
 const DEFAULT_TIMEZONE = "Europe/Warsaw";
-const DEFAULT_ANIMATION_DELAY_MS = 650;
 const DEFAULT_DAILY_CHEST_CHANNEL_ID = "1516374903203565621";
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
-
-const REWARD_ICONS = Object.freeze({
-  pops: "\u2666\uFE0F",
-  exp: "\u2728",
-  quest_bonus: "\uD83C\uDF40",
-  nothing: "\uD83D\uDCA8",
-  chest: "\uD83C\uDF81",
-  slot: "\uD83C\uDFB0",
-  lock: "\uD83D\uDD10",
-  unlock: "\uD83D\uDD13",
-  spark: "\u2728",
-  laugh: "\uD83D\uDE02",
-  stats: "\uD83D\uDCCA",
-});
-
-const SLOT_SYMBOLS = Object.freeze([
-  REWARD_ICONS.chest,
-  REWARD_ICONS.pops,
-  REWARD_ICONS.exp,
-  REWARD_ICONS.quest_bonus,
-  REWARD_ICONS.nothing,
-  "\uD83D\uDCB0",
-  "\uD83D\uDD25",
-]);
-
-const TIER_LABELS = Object.freeze({
-  common: "",
-  small: "Petit gain",
-  rare: "Rare",
-  legendary: "Legendaire",
-  custom: "Test",
-});
 
 const DAILY_CHEST_STATS_TIERS = Object.freeze([
   "common",
@@ -66,11 +41,11 @@ const DAILY_CHEST_STATS_TYPES = Object.freeze([
 ]);
 
 const NOTHING_MESSAGES = Object.freeze([
-  "Le coffre etait rempli d'air premium. Tres rare, mais invendable.",
-  "Tu trouves un coupon -100% de gain. Il a expire hier.",
-  "Le coffre s'ouvre... puis fait semblant de ne pas te connaitre.",
-  "Un bruit epique, une lumiere divine, et absolument rien.",
-  "Inventaire plein de vibes. Solde: zero.",
+  "Le coffre était rempli d’air premium. Très rare, mais invendable.",
+  "Tu trouves un coupon de réduction de 100 %. Sur tes gains.",
+  "Le coffre s’ouvre… puis fait semblant de ne pas te connaître.",
+  "Un bruit épique, une lumière divine et absolument rien.",
+  "Le Gardien a laissé un mot. « Je te rembourse demain. »",
 ]);
 
 const TEST_REWARD_AMOUNTS = Object.freeze({
@@ -457,10 +432,6 @@ function rewardSummaries(rewards) {
   return normalizeRewardList(rewards).map((reward) => rewardSummary(reward));
 }
 
-function rewardsForDisplay(result) {
-  return rewardsOrSingle(result?.rewards, result?.reward);
-}
-
 function rewardsOrSingle(rewards, reward) {
   if (Array.isArray(rewards) && rewards.length) return rewards;
   return reward ? [reward] : [];
@@ -557,226 +528,12 @@ function updateDailyChestStats({ existingStats, primaryReward, rewards, dayKey }
   return stats;
 }
 
-function rewardValueText(reward) {
-  const amount = toSafeCount(reward?.amount);
-  if (reward?.type === "pops") return `+${amount} ${REWARD_ICONS.pops} POPS`;
-  if (reward?.type === "exp") return `+${amount} ${REWARD_ICONS.exp} EXP`;
-  if (reward?.type === "quest_bonus") {
-    return `+${amount}% ${REWARD_ICONS.quest_bonus}`;
-  }
-  return `${REWARD_ICONS.nothing} Rien`;
-}
-
-function dailyChestStatsText(result) {
-  if (result?.testMode) return "";
-  const stats = result?.stats || result?.rewardResult?.stats;
-  if (!stats || typeof stats !== "object") return "";
-
-  const totalOpenings = toSafeCount(
-    result?.totalOpenings ||
-      result?.rewardResult?.totalOpenings ||
-      stats.trackedOpenings,
-  );
-  const rareOpenings = toSafeCount(stats.byTier?.rare);
-  const legendaryOpenings = toSafeCount(stats.byTier?.legendary);
-  const totals =
-    stats.totals && typeof stats.totals === "object" ? stats.totals : {};
-  const lines = [
-    "```text",
-    panelBorder("-"),
-    fullPanelRow("BILAN COFFRES"),
-    panelDivider("-"),
-    splitPanelRow("Ouverts", totalOpenings),
-    splitPanelRow("Rares", rareOpenings),
-    splitPanelRow("Legendaires", legendaryOpenings),
-    splitPanelRow(
-      "Total POPS",
-      `${toSafeCount(totals.pops)} ${REWARD_ICONS.pops}`,
-    ),
-    splitPanelRow(
-      "Total EXP",
-      `${toSafeCount(totals.xp)} ${REWARD_ICONS.exp}`,
-    ),
-  ];
-
-  if (toSafeCount(totals.questBonusPct) > 0) {
-    lines.push(
-      splitPanelRow(
-        "Total bonus",
-        `+${toSafeCount(totals.questBonusPct)}% ${REWARD_ICONS.quest_bonus}`,
-      ),
-    );
-  }
-
-  lines.push(panelBorder("-"), "```");
-  return lines.join("\n");
-}
-
-function dailyChestStatsRewardText(rewards, reward) {
-  const entries = rewardsOrSingle(rewards, reward);
-  if (!entries.length) return "Aucun gain enregistre.";
-  return entries.map((entry) => rewardValueText(entry)).join("\n");
-}
-
 function buildDailyChestStatsEmbed(result, user) {
-  const stats = normalizeDailyChestStats(result?.stats);
-  const totals = stats.totals || {};
-  const displayName =
-    result?.profile?.displayName || user?.globalName || user?.username || "profil";
-  const totalOpenings = toSafeCount(result?.totalOpenings);
-  const lastOpenedDay = String(result?.lastOpenedDay || "").trim();
-  const lastRewardText = dailyChestStatsRewardText(
-    result?.lastRewards,
-    result?.lastReward,
-  );
-
-  return new EmbedBuilder()
-    .setColor("#A78BFA")
-    .setTitle(`${REWARD_ICONS.stats} Stats coffre de ${displayName}`)
-    .addFields(
-      {
-        name: `${REWARD_ICONS.stats} Ouvertures`,
-        value:
-          `Historique: **${totalOpenings}**\n` +
-          `Suivies: **${toSafeCount(stats.trackedOpenings)}**`,
-        inline: true,
-      },
-      {
-        name: `${REWARD_ICONS.chest} Coffres speciaux`,
-        value:
-          `Rares: **${toSafeCount(stats.byTier?.rare)}**\n` +
-          `Legendaires: **${toSafeCount(stats.byTier?.legendary)}**\n` +
-          `Multi-gains: **${toSafeCount(stats.multiRewardOpenings)}**`,
-        inline: true,
-      },
-      {
-        name: `${REWARD_ICONS.pops} Gains cumules`,
-        value:
-          `${toSafeCount(totals.pops)} ${REWARD_ICONS.pops} POPS\n` +
-          `${toSafeCount(totals.xp)} ${REWARD_ICONS.exp} EXP\n` +
-          `+${toSafeCount(totals.questBonusPct)}% ${REWARD_ICONS.quest_bonus}`,
-        inline: false,
-      },
-      {
-        name: `${REWARD_ICONS.unlock} Dernier coffre`,
-        value: lastOpenedDay
-          ? `Jour: **${lastOpenedDay}**\nGain:\n${lastRewardText}`
-          : "Aucun coffre enregistre.",
-        inline: false,
-      },
-    )
-    .setFooter({
-      text: stats.startedDay
-        ? `Stats suivies depuis: ${stats.startedDay}`
-        : "Stats suivies depuis la mise a jour du coffre.",
-    });
-}
-
-function rewardIcon(rewardOrType) {
-  const type =
-    typeof rewardOrType === "string" ? rewardOrType : rewardOrType?.type;
-  return REWARD_ICONS[type] || REWARD_ICONS.chest;
-}
-
-function rewardTierLabel(reward) {
-  if (Object.prototype.hasOwnProperty.call(TIER_LABELS, reward?.tier)) {
-    return TIER_LABELS[reward.tier];
-  }
-  return TIER_LABELS.custom;
-}
-
-function padPanelCell(value, width) {
-  const text = value == null ? "" : String(value);
-  if (text.length >= width) return text;
-  return text + " ".repeat(width - text.length);
-}
-
-function centerPanelText(value, width) {
-  const text = String(value || "");
-  if (text.length >= width) return text;
-  const left = Math.floor((width - text.length) / 2);
-  const right = width - text.length - left;
-  return `${" ".repeat(left)}${text}${" ".repeat(right)}`;
-}
-
-function fullPanelRow(value) {
-  return `|${centerPanelText(value, 30)}|`;
-}
-
-function splitPanelRow(label, value) {
-  return `| ${padPanelCell(label, 12)} | ${padPanelCell(value, 13)} |`;
-}
-
-function rewardVisualTheme(reward) {
-  const tier = String(reward?.tier || "custom");
-  const base = {
-    title: rewardPanelTitle(reward),
-    color: "#9CA3AF",
-    border: "-",
-    divider: "-",
-  };
-
-  if (tier === "legendary") {
-    return {
-      title: "\uD83D\uDC51 COFFRE LEGENDAIRE \uD83D\uDC51",
-      color: "#FACC15",
-      border: "#",
-      divider: "#",
-    };
-  }
-
-  if (tier === "rare") {
-    return {
-      title: "\uD83D\uDC8E COFFRE RARE \uD83D\uDC8E",
-      color: "#A78BFA",
-      border: "*",
-      divider: "*",
-    };
-  }
-
-  if (tier === "small") {
-    return {
-      ...base,
-      color: rewardTypeColor(reward),
-      border: "=",
-      divider: "=",
-    };
-  }
-
-  return base;
-}
-
-function rewardPanelTitle(reward) {
-  const tier = rewardTierLabel(reward);
-  return tier ? `COFFRE ${tier.toUpperCase()}` : "COFFRE";
-}
-
-function panelBorder(char) {
-  return `+${String(char || "-").repeat(30)}+`;
-}
-
-function panelDivider(char) {
-  const fill = String(char || "-");
-  return `+${fill.repeat(14)}+${fill.repeat(15)}+`;
-}
-
-function buildDailyChestResultPanel(reward, rewards = null) {
-  const theme = rewardVisualTheme(reward);
-  const displayRewards =
-    Array.isArray(rewards) && rewards.length ? rewards : [reward];
-  const lines = [
-    "```text",
-    panelBorder(theme.border),
-    fullPanelRow(theme.title),
-    panelDivider(theme.divider),
-    ...displayRewards.map((entry) =>
-      splitPanelRow("GAIN", rewardValueText(entry)),
-    ),
-    panelBorder(theme.border),
-    "```",
-  ];
-
-  return lines.join("\n");
+  return buildStatsCard({
+    ...result,
+    totalOpenings: toSafeCount(result?.totalOpenings),
+    stats: normalizeDailyChestStats(result?.stats),
+  }, user);
 }
 
 function applyRewardPatch({
@@ -937,9 +694,6 @@ async function openDailyChest(
   const timeZone = config.timezone || DEFAULT_TIMEZONE;
   const dayKey = dayKeyInTimezone(now, timeZone);
   const monthKey = monthKeyInTimezone(now, timeZone);
-  const resetAt = nextDailyChestResetAt(now, timeZone);
-  const resetRemainingMs = Math.max(0, resetAt.getTime() - now.getTime());
-  const resetRemainingText = formatDailyChestResetRemaining(resetRemainingMs);
   if (!profile) {
     return { status: "profile_missing", dayKey, monthKey };
   }
@@ -977,6 +731,8 @@ async function openDailyChest(
         const data = profileSnap.data() || {};
         const sameOpenRequest =
           claim.openRequestId && claim.openRequestId === openRequestId;
+        const resetAt = nextDailyChestResetAt(now, timeZone);
+        const resetRemainingMs = Math.max(0, resetAt.getTime() - now.getTime());
         const rewards = rewardsOrSingle(claim.rewards, claim.reward);
         const stats = normalizeDailyChestStats(data?.dailyChest?.stats);
         const totalOpenings = toSafeCount(data?.dailyChest?.totalOpenings);
@@ -1011,7 +767,7 @@ async function openDailyChest(
             : {}),
           resetAt,
           resetRemainingMs,
-          resetRemainingText,
+          resetRemainingText: formatDailyChestResetRemaining(resetRemainingMs),
         };
         return;
       }
@@ -1117,92 +873,6 @@ async function getDailyChestStats(db, { discordId } = {}) {
   };
 }
 
-function buildSlotLine(rng = Math.random, middleIcon = null) {
-  const left = pickRandom(SLOT_SYMBOLS, rng);
-  const middle = middleIcon || pickRandom(SLOT_SYMBOLS, rng);
-  const right = pickRandom(SLOT_SYMBOLS, rng);
-  return `|  ${left}  |  ${middle}  |  ${right}  |`;
-}
-
-function buildSlotPanel(lines) {
-  return [
-    "```text",
-    "+----------------------+",
-    ...lines,
-    "+----------------------+",
-    "```",
-  ].join("\n");
-}
-
-function buildRandomSlotPanel(rng = Math.random, middleIcon = null) {
-  return buildSlotPanel([
-    buildSlotLine(rng),
-    buildSlotLine(rng, middleIcon),
-    buildSlotLine(rng),
-  ]);
-}
-
-function buildDailyChestAnimationFrames({
-  rng = Math.random,
-  reward = null,
-} = {}) {
-  const lockedIcon = reward ? rewardIcon(reward) : pickRandom(SLOT_SYMBOLS, rng);
-  return [
-    `${REWARD_ICONS.slot} **Coffre quotidien**\n` +
-      buildRandomSlotPanel(rng) +
-      `\n${REWARD_ICONS.lock} Le coffre se charge...`,
-    `${REWARD_ICONS.slot} **Coffre quotidien**\n` +
-      buildRandomSlotPanel(rng) +
-      `\n${REWARD_ICONS.spark} Les rouleaux accelerent.`,
-    `${REWARD_ICONS.slot} **Coffre quotidien**\n` +
-      buildRandomSlotPanel(rng, lockedIcon) +
-      `\n${REWARD_ICONS.lock} Un symbole accroche...`,
-    `${REWARD_ICONS.slot} **Coffre quotidien**\n` +
-      buildSlotPanel([
-        buildSlotLine(rng, lockedIcon),
-        buildSlotLine(rng, lockedIcon),
-        buildSlotLine(rng, lockedIcon),
-      ]) +
-      `\n${REWARD_ICONS.unlock} Le coffre s'ouvre.`,
-    `${REWARD_ICONS.spark} **Resultat du coffre...**\n` +
-      buildSlotPanel([
-        `|      |  ${lockedIcon}  |      |`,
-        `|  ${lockedIcon}  |  ${lockedIcon}  |  ${lockedIcon}  |`,
-        `|      |  ${lockedIcon}  |      |`,
-      ]),
-  ];
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function playDailyChestAnimation(
-  interaction,
-  {
-    rng = Math.random,
-    delayMs = DEFAULT_ANIMATION_DELAY_MS,
-    reward = null,
-  } = {},
-) {
-  const frames = buildDailyChestAnimationFrames({ rng, reward });
-  for (const frame of frames) {
-    await interaction.editReply({ content: frame, embeds: [] });
-    if (delayMs > 0) await sleep(delayMs);
-  }
-}
-
-function rewardTypeColor(reward) {
-  if (reward?.type === "pops") return "#F6C85F";
-  if (reward?.type === "exp") return "#7DD3FC";
-  if (reward?.type === "quest_bonus") return "#6EE7B7";
-  return "#9CA3AF";
-}
-
-function rewardColor(reward) {
-  return rewardVisualTheme(reward).color;
-}
-
 async function replyDailyChestWrongChannel(interaction, config = {}) {
   const payload = {
     content: dailyChestWrongChannelMessage(config),
@@ -1215,53 +885,11 @@ async function replyDailyChestWrongChannel(interaction, config = {}) {
   await interaction.reply(payload);
 }
 
-function buildDailyChestEmbed(result, user) {
-  const reward = result?.reward || {};
-  const lines = [buildDailyChestResultPanel(reward, rewardsForDisplay(result))];
-
-  if (reward.type === "nothing" && reward.message) {
-    lines.push(`${reward.message} ${REWARD_ICONS.laugh}`);
-  }
-
-  const grantedCards = Array.isArray(result?.grantedCards)
-    ? result.grantedCards
-    : Array.isArray(result?.rewardResult?.grantedCards)
-      ? result.rewardResult.grantedCards
-      : [];
-  if (grantedCards.length) {
-    const labels = grantedCards
-      .map((card) => `**${String(card?.title || "Carte mystere")}**`)
-      .join(", ");
-    lines.push(
-      `\uD83C\uDCCF Carte${grantedCards.length > 1 ? "s" : ""} débloquée${grantedCards.length > 1 ? "s" : ""} : ${labels}`,
-    );
-  }
-
-  const statsText = dailyChestStatsText(result);
-  if (statsText) lines.push(statsText);
-
-  const embed = new EmbedBuilder()
-    .setColor(rewardColor(reward))
-    .setTitle(`${REWARD_ICONS.chest} Coffre ouvert !`)
-    .setDescription(lines.join("\n"));
-
-  if (result?.testMode) {
-    embed
-      .setTitle("\uD83E\uDDEA Test coffre quotidien")
-      .setFooter({ text: "Apercu test - aucun gain applique" });
-  }
-
-  return embed;
-}
-
 function alreadyOpenedMessage(result) {
-  const displayName = result?.profile?.displayName || "profil";
-  const resetRemainingText =
-    result?.resetRemainingText ||
-    formatDailyChestResetRemaining(result?.resetRemainingMs);
+  const reset = Math.floor(result.resetAt.getTime() / MS_PER_SECOND);
   return (
-    "\u23F3 **Coffre deja ouvert aujourd'hui.**\n" +
-    `${displayName}, reviens dans ${resetRemainingText}.`
+    "⏳ **Coffre déjà ouvert aujourd’hui**\n" +
+    `Prochain coffre <t:${reset}:R> · <t:${reset}:t>`
   );
 }
 
@@ -1269,7 +897,7 @@ async function handleDailyChestInteraction(
   interaction,
   db,
   config = {},
-  { getCommunityLevelConfig, rng = Math.random, animationDelayMs, now } = {},
+  { getCommunityLevelConfig, rng = Math.random, now, animationDelayMs, sleep, clock } = {},
 ) {
   try {
     if (!isDailyChestAllowedChannel(interaction, config)) {
@@ -1280,59 +908,33 @@ async function handleDailyChestInteraction(
       };
     }
 
-    await interaction.deferReply();
-    const result = await openDailyChest(db, {
-      discordId: interaction.user?.id,
-      config,
-      getCommunityLevelConfig,
-      now,
-      rng,
-    });
-
-    if (result.status === "profile_missing") {
-      await interaction.editReply(
-        "\u274C Profil introuvable dans `followers_all_time`. " +
-          "Il faut un profil Twitch/Discord lie pour ouvrir le coffre.",
-      );
-      return result;
-    }
-
-    if (result.status === "already_opened") {
-      await interaction.editReply(alreadyOpenedMessage(result));
-      return result;
-    }
-
-    if (result.status !== "opened") {
-      await interaction.editReply(
-        "\u274C Impossible d'ouvrir le coffre pour le moment.",
-      );
-      return result;
-    }
-
-    try {
-      await playDailyChestAnimation(interaction, {
+    await showChestOpening((payload) => interaction.reply(payload), false);
+    const result = await revealDailyChest(
+      (payload) => interaction.editReply(payload),
+      () => openDailyChest(db, {
+        discordId: interaction.user?.id,
+        config,
+        getCommunityLevelConfig,
+        now,
         rng,
-        reward: result.reward,
-        delayMs:
-          animationDelayMs == null
-            ? DEFAULT_ANIMATION_DELAY_MS
-            : animationDelayMs,
-      });
-    } catch (e) {
-      console.warn("[daily-chest] animation failed:", e?.message || e);
-    }
+      }),
+      { animationDelayMs, sleep, clock },
+    );
+    if (result.status === "opened") return result;
 
-    await interaction.editReply({
-      content: "",
-      embeds: [buildDailyChestEmbed(result, interaction.user)],
-    });
+    let content = "❌ Impossible d’ouvrir le coffre pour le moment.";
+    if (result.status === "profile_missing") {
+      content = "🔗 **Profil introuvable**\nLie tes comptes Twitch et Discord pour ouvrir ton coffre.";
+    } else if (result.status === "already_opened") {
+      content = alreadyOpenedMessage(result);
+    }
+    await interaction.editReply(textOnly(content));
     return result;
   } catch (err) {
     console.error("[daily-chest] interaction failed:", err?.message || err);
-    const content =
-      "\u274C Une erreur est survenue pendant l'ouverture du coffre.";
+    const content = "❌ Une erreur est survenue pendant l’ouverture du coffre.";
     if (interaction.deferred || interaction.replied) {
-      await interaction.editReply(content).catch(() => {});
+      await interaction.editReply(textOnly(content)).catch(() => {});
     } else {
       await interaction.reply({ content }).catch(() => {});
     }
@@ -1359,8 +961,7 @@ async function handleDailyChestStatsInteraction(interaction, db, config = {}) {
 
     if (result.status === "profile_missing") {
       await interaction.editReply(
-        "\u274C Profil introuvable dans `followers_all_time`. " +
-          "Il faut un profil Twitch/Discord lie pour afficher les stats coffre.",
+        "🔗 **Profil introuvable**\nLes statistiques nécessitent un profil Twitch lié à Discord.",
       );
       return {
         ...result,
@@ -1368,10 +969,11 @@ async function handleDailyChestStatsInteraction(interaction, db, config = {}) {
       };
     }
 
-    await interaction.editReply({
-      content: "",
-      embeds: [buildDailyChestStatsEmbed(result, targetUser)],
-    });
+    await showDailyChestCard(
+      (payload) => interaction.editReply(payload),
+      buildDailyChestStatsEmbed(result, targetUser),
+      result.lastRewards[0],
+    );
     return {
       ...result,
       targetDiscordId: targetUser?.id || "",
@@ -1379,7 +981,7 @@ async function handleDailyChestStatsInteraction(interaction, db, config = {}) {
   } catch (err) {
     console.error("[daily-chest-stats] interaction failed:", err?.message || err);
     const content =
-      "\u274C Une erreur est survenue pendant l'affichage des stats coffre.";
+      "❌ Impossible d’afficher les statistiques du coffre pour le moment.";
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(content).catch(() => {});
     } else {
@@ -1394,7 +996,9 @@ async function sendDailyChestTestMessage(
   {
     config = {},
     rng = Math.random,
-    animationDelayMs = 250,
+    animationDelayMs,
+    sleep,
+    clock,
     now = new Date(),
     forceReward,
   } = {},
@@ -1435,23 +1039,12 @@ async function sendDailyChestTestMessage(
     },
   };
 
-  const frames = buildDailyChestAnimationFrames({
-    rng,
-    reward,
-  });
-  const sent = await message.channel.send(frames[0]);
-  for (const frame of frames.slice(1)) {
-    if (animationDelayMs > 0) await sleep(animationDelayMs);
-    await sent.edit({ content: frame, embeds: [] });
-  }
-  if (animationDelayMs > 0) await sleep(animationDelayMs);
-
-  await sent.edit({
-    content: "\uD83E\uDDEA Test du coffre quotidien - aucun gain applique.",
-    embeds: [buildDailyChestEmbed(result, message.author)],
-  });
-
-  return result;
+  const sent = await showChestOpening((payload) => message.channel.send(payload), true);
+  return revealDailyChest(
+    (payload) => sent.edit(payload),
+    () => result,
+    { animationDelayMs, sleep, clock, testMode: true },
+  );
 }
 
 module.exports = {
@@ -1468,7 +1061,6 @@ module.exports = {
   openDailyChest,
   buildDailyChestEmbed,
   buildDailyChestStatsEmbed,
-  buildDailyChestAnimationFrames,
   handleDailyChestInteraction,
   handleDailyChestStatsInteraction,
   sendDailyChestTestMessage,
