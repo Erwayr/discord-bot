@@ -3,13 +3,26 @@ const { randomUUID } = require("node:crypto");
 const { syncGuardianLive, enqueueGuardianViewer, enqueueGuardianSubscription, readElectedGuardian, publishGuardianChat } = require("./guardian-live.store.cjs");
 const { CHAT_MAX_AGE_MS, isChatMessage, chatReaction } = require("./guardian-actions.shared.cjs");
 const SUBSCRIPTION_MAX_AGE_MS = 5 * 60_000;
+const OFFLINE_SYNC_MS = 5 * 60_000;
 
 function createGuardianLive({ db, channelId, getLiveState, resolveTwitchIdentity, sendMessage, now = Date.now, logger = console }) {
   let timer = null;
-  let ticking = false;
+  let pendingCheck = null;
+  let offlineSyncedAt = -Infinity;
+  let lastOfflineCheckAt = -Infinity;
   const replies = new Map();
   let guardianPromise = null;
   let guardianCheckedAt = -Infinity;
+  async function observeLive() {
+    const live = await getLiveState();
+    // A command or a subscription can open a stream between timer ticks,
+    // including while an older offline transaction is still in flight.
+    if (live?.streamId) {
+      offlineSyncedAt = -Infinity;
+      if (pendingCheck) pendingCheck.sawLive = true;
+    }
+    return live;
+  }
   async function noteChat(message, tags) {
     if (!isChatMessage(message)) return;
     const userId = String(tags["user-id"] || "");
@@ -27,21 +40,35 @@ function createGuardianLive({ db, channelId, getLiveState, resolveTwitchIdentity
         }
         if ((await guardianPromise).userId !== userId) return;
       }
-      const live = await getLiveState();
+      const live = await observeLive();
       // Concurrent speech messages append transactionally; an active action
       // must never discard the Guardian's next line.
       await publishGuardianChat({ db, channelId, streamId: live?.streamId || "", userId, messageId, message, sentAtMs: sentAt, now: now() });
     } catch (error) { logger.warn("[guardian-live] chat reaction failed", error.code || error.message); }
   }
   async function tick() {
-    if (ticking) return;
-    ticking = true;
+    if (pendingCheck) return;
     const checkedAtMs = now();
+    const check = { sawLive: false };
+    pendingCheck = check;
     try {
-      const live = await getLiveState();
-      await syncGuardianLive({ db, channelId, streamId: live?.streamId || "", checkedAtMs });
-    } catch (error) { logger.warn("[guardian-live] live check failed", error.code || error.message); }
-    finally { ticking = false; }
+      const live = await observeLive();
+      if (pendingCheck !== check) return;
+      const streamId = live?.streamId || "";
+      if (!streamId) {
+        // Keep the stale-request guard even on ticks that skip Firestore.
+        lastOfflineCheckAt = checkedAtMs;
+        const age = checkedAtMs - offlineSyncedAt;
+        if (age >= 0 && age < OFFLINE_SYNC_MS) return;
+      }
+      await syncGuardianLive({ db, channelId, streamId, checkedAtMs });
+      if (pendingCheck === check && !check.sawLive) offlineSyncedAt = checkedAtMs;
+    } catch (error) {
+      if (pendingCheck === check) offlineSyncedAt = -Infinity;
+      logger.warn("[guardian-live] live check failed", error.code || error.message);
+    } finally {
+      if (pendingCheck === check) pendingCheck = null;
+    }
   }
   async function handleMessage({ message, login, displayName, tags = {} }) {
     await noteChat(message, tags);
@@ -51,13 +78,13 @@ function createGuardianLive({ db, channelId, getLiveState, resolveTwitchIdentity
     const requestedAtMs = now();
     let result;
     try {
-      const live = await getLiveState();
+      const live = await observeLive();
       let identity = { login };
       if (live?.streamId && typeof resolveTwitchIdentity === "function") {
         identity = await resolveTwitchIdentity({ login, twitchUserId: userId, allowCreate: false });
       }
       result = await enqueueGuardianViewer({
-        db, channelId, streamId: live?.streamId || "", now: requestedAtMs,
+        db, channelId, streamId: lastOfflineCheckAt > requestedAtMs ? "" : live?.streamId || "", now: requestedAtMs,
         request: { userId, login: identity.login || login, displayName, requestId: String(tags.id || randomUUID()) },
       });
     } catch (error) {
@@ -92,13 +119,14 @@ function createGuardianLive({ db, channelId, getLiveState, resolveTwitchIdentity
     if (!isFresh()) return { accepted: false, reason: "stale" };
     if (event?.broadcaster_user_id && String(event.broadcaster_user_id) !== String(channelId)) return { accepted: false, reason: "channel_mismatch" };
     try {
-      const live = await getLiveState();
+      const live = await observeLive();
       if (!live?.streamId) return { accepted: false, reason: "offline" };
       const identity = typeof resolveTwitchIdentity === "function"
         ? await resolveTwitchIdentity({ login, twitchUserId: userId, allowCreate: false })
         : { login };
       if (!identity?.login) return { accepted: false, reason: "identity_missing" };
       if (!isFresh()) return { accepted: false, reason: "stale" };
+      if (lastOfflineCheckAt > requestedAtMs) return { accepted: false, reason: "offline" };
       return await enqueueGuardianSubscription({
         db, channelId, streamId: live.streamId, now: requestedAtMs,
         request: { userId, login: identity.login, displayName: event?.user_name || event?.user?.name || login, requestId },
@@ -108,6 +136,18 @@ function createGuardianLive({ db, channelId, getLiveState, resolveTwitchIdentity
       return { accepted: false, reason: "unavailable" };
     }
   }
-  return { handleMessage, handleSubscription, tick, start() { if (timer) return; void tick(); timer = setInterval(tick, 30_000); timer.unref?.(); }, stop() { clearInterval(timer); timer = null; } };
+  function start() {
+    if (timer) return;
+    void tick();
+    timer = setInterval(tick, 30_000);
+    timer.unref?.();
+  }
+  function stop() {
+    clearInterval(timer);
+    timer = null;
+    pendingCheck = null;
+    offlineSyncedAt = -Infinity;
+  }
+  return { handleMessage, handleSubscription, tick, start, stop };
 }
 module.exports = { createGuardianLive };
