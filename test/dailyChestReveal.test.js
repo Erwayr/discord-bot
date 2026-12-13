@@ -256,7 +256,7 @@ test("a rejected result upload falls back to text without reopening or double cr
   assert.deepEqual(calls.map((call) => call.method), ["reply", "editReply", "editReply"]);
   assert.equal(calls[1].payload.files.length, 1);
   const fallback = calls[2].payload;
-  assert.match(fallback.content, /225 POPS/);
+  assert.match(fallback.content, /\+225 POPS.*Bilan des coffres.*225 POPS.*0 EXP.*1 ouverture/s);
   assert.deepEqual(fallback.attachments, []);
   assert.deepEqual(fallback.embeds, []);
   assert.ok(!fallback.files?.length);

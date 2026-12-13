@@ -812,7 +812,7 @@ test("daily chest POPS card puts the gain first without the casino grid", () => 
   assert.equal(embed.title, "🔹 Coffre runique");
   assert.equal(embed.color, 0x67e8f9);
   assert.equal(embed.description, "♦️ **+37 POPS**");
-  assert.doesNotMatch(JSON.stringify(embed), /Tirage de|JACKPOT|\x60\x60\x60|Impact/);
+  assert.doesNotMatch(JSON.stringify(embed), /Tirage de|JACKPOT|\x60\x60\x60|Impact|Bilan/);
 });
 
 test("daily chest stats do not backfill existing total openings", async () => {
@@ -845,6 +845,7 @@ test("daily chest stats do not backfill existing total openings", async () => {
   assert.equal(doc.dailyChest.stats.startedDay, "2026-06-16");
   assert.match(embed.footer.text, /6 ouvertures.*0 rare.*0 légendaire/);
   assert.deepEqual(result.stats.totals, { pops: 0, xp: 0, questBonusPct: 0 });
+  assert.equal(embedField(embed, "Bilan des coffres"), "♦️ **0 POPS**  ·  ✨ **0 EXP**");
   assert.doesNotMatch(embed.description, /Suivis/);
 });
 
@@ -931,7 +932,7 @@ test("daily chest catches up all missing cards at 100 openings", async () => {
   assert.deepEqual(ids, result.grantedCards.map((card) => card.id));
 });
 
-test("daily chest real embed includes compact user stats", () => {
+test("daily chest separates today's reward from cumulative gains and opening counts", () => {
   const embed = buildDailyChestEmbed(
     {
       dayKey: "2026-06-16",
@@ -952,6 +953,29 @@ test("daily chest real embed includes compact user stats", () => {
   assert.match(embed.footer.text, /12 ouvertures.*1 rare.*1 légendaire/);
   assert.doesNotMatch(embed.footer.text, /1 rares|1 légendaires/);
   assert.equal(embed.description, "♦️ **+37 POPS**");
+  assert.deepEqual(embedField(embed, "Bilan des coffres").split("\n"), [
+    "♦️ **287 POPS**  ·  ✨ **200 EXP**",
+    "🍀 **+11 %** de progression de quête",
+  ]);
+});
+
+test("daily chest uses nested stats after a card unlock and hides them in previews", () => {
+  const result = {
+    reward: { type: "nothing", tier: "common" },
+    rewardResult: {
+      totalOpenings: 7,
+      grantedCards: [{ title: "Ouvre-boîte" }],
+      stats: { trackedOpenings: 5, totals: { pops: 945, xp: 85 } },
+    },
+  };
+  const embed = buildDailyChestEmbed(result).toJSON();
+  assert.match(embed.description, /Ouvre-boîte/);
+  assert.equal(embedField(embed, "Bilan des coffres"), "♦️ **945 POPS**  ·  ✨ **85 EXP**");
+  assert.match(embed.footer.text, /7 ouvertures/);
+
+  const preview = buildDailyChestEmbed({ ...result, testMode: true }).toJSON();
+  assert.match(preview.footer.text, /Aucun gain appliqué/);
+  assert.doesNotMatch(JSON.stringify(preview), /Bilan|945 POPS|85 EXP|ouvertures/);
 });
 
 test("daily chest cards identify rare and legendary rewards and list each gain", () => {
