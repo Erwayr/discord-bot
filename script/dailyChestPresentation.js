@@ -73,6 +73,16 @@ function countLabel(value, label) {
   return `${value} ${label}${value > 1 ? "s" : ""}`;
 }
 
+function cumulativeGains(totals, { compact = false } = {}) {
+  const { pops = 0, xp = 0, questBonusPct = 0 } = totals ?? {};
+  const gains = [`♦️ **${pops} POPS**`, `✨ **${xp} EXP**`];
+  const lines = compact ? [gains.join("  ·  ")] : gains;
+  if (!compact || questBonusPct > 0) {
+    lines.push(`🍀 **+${questBonusPct} %** de progression de quête`);
+  }
+  return lines.join("\n");
+}
+
 function buildDailyChestEmbed(result) {
   const { reward, rewards, rewardResult, testMode } = result;
   const chest = chestFor(reward);
@@ -101,6 +111,10 @@ function buildDailyChestEmbed(result) {
   if (testMode) {
     embed.setFooter({ text: PREVIEW });
   } else if (stats) {
+    embed.addFields({
+      name: "📊 Bilan des coffres",
+      value: cumulativeGains(stats.totals, { compact: true }),
+    });
     const total = result.totalOpenings ?? rewardResult?.totalOpenings ?? stats.trackedOpenings;
     const summary = [
       `📦 ${countLabel(total, "ouverture")}`,
@@ -142,11 +156,7 @@ function buildDailyChestStatsEmbed(result, user) {
       },
       {
         name: "💰 Gains cumulés",
-        value: [
-          `♦️ **${totals.pops} POPS**`,
-          `✨ **${totals.xp} EXP**`,
-          `🍀 **+${totals.questBonusPct} %** de progression de quête`,
-        ].join("\n"),
+        value: cumulativeGains(totals),
       },
       {
         name: lastOpenedDay ? `🔓 Dernier coffre · ${frenchDate(lastOpenedDay)}` : "🔓 Dernier coffre",
