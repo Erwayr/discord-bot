@@ -160,6 +160,7 @@ const weeklyPlanningPublisher = createWeeklyPlanningPublisher({
   db,
   admin,
   client,
+  helix,
   config,
   defaultReviewChannelId: config.planning.reviewChannelId,
   defaultPublicChannelId: config.planning.publicChannelId,

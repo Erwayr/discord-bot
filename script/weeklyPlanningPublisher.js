@@ -7,6 +7,8 @@ const {
   ButtonStyle,
   EmbedBuilder,
 } = require("discord.js");
+const { createPlanningCoverResolver } = require("./weeklyPlanningCovers");
+const { renderPlanningPoster } = require("./weeklyPlanningPoster");
 
 const WEEKLY_PLANNING_DOC_PATH = Object.freeze({
   collection: "weekly_planning",
@@ -19,9 +21,6 @@ const WEEKLY_PLANNING_MAX_SLOTS_PER_DAY = 8;
 const WEEKLY_PLANNING_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const WEEKLY_PLANNING_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const PLANNING_BUTTON_PREFIX = "weekly_planning";
-const WEEKLY_PLANNING_PUBLIC_TITLE =
-  "Regarde ce qu'on va faire cette semaine";
-const WEEKLY_PLANNING_CALENDAR_ICON = "🗓️";
 
 const WEEKLY_PLANNING_DAY_ORDER = Object.freeze([
   "monday",
@@ -43,16 +42,6 @@ const WEEKLY_PLANNING_DAY_LABELS_FR = Object.freeze({
   sunday: "Dimanche",
 });
 
-const WEEKLY_PLANNING_DAY_EMOJIS = Object.freeze({
-  monday: "🌙",
-  tuesday: "⚡",
-  wednesday: "🎮",
-  thursday: "✨",
-  friday: "🚀",
-  saturday: "🎉",
-  sunday: "☕",
-});
-
 function trimText(value) {
   return String(value ?? "").trim();
 }
@@ -64,7 +53,7 @@ function sanitizeDiscordText(value, fallback = "") {
 function truncateText(value, maxLength) {
   const text = String(value || "");
   if (text.length <= maxLength) return text;
-  return `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+  return `${text.slice(0, maxLength - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
 }
 
 function addUtcDays(date, days) {
@@ -94,25 +83,6 @@ function dayKeyInTimezone(date, timeZone) {
   return `${year}-${month}-${day}`;
 }
 
-function weekdayInTimezone(date, timeZone) {
-  const short = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "short",
-  }).format(date);
-
-  return (
-    {
-      Sun: 0,
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-    }[short] ?? date.getUTCDay()
-  );
-}
-
 function formatDateLabel(date, timeZone) {
   return new Intl.DateTimeFormat("fr-FR", {
     timeZone,
@@ -122,29 +92,27 @@ function formatDateLabel(date, timeZone) {
   }).format(date);
 }
 
-function formatShortDateLabel(date, timeZone) {
-  return new Intl.DateTimeFormat("fr-FR", {
-    timeZone,
-    day: "2-digit",
-    month: "2-digit",
-  }).format(date);
-}
-
-function formatPlanningDateLabel(dayKey) {
-  const normalized = normalizePlanningDate(dayKey);
-  if (!normalized) return "";
-  const [year, month, day] = normalized.split("-");
-  return `${day}/${month}/${year}`;
+function formatWeekTitle(startKey, endKey) {
+  const format = (key, options) => new Date(key).toLocaleDateString("fr-FR", {
+    timeZone: "UTC", day: "numeric", ...options,
+  });
+  const sameYear = startKey.slice(0, 4) === endKey.slice(0, 4);
+  const sameMonth = startKey.slice(0, 7) === endKey.slice(0, 7);
+  const start = format(startKey, {
+    month: sameMonth ? undefined : "long",
+    year: sameYear ? undefined : "numeric",
+  });
+  return `Du ${start} au ${format(endKey, { month: "long", year: "numeric" })}`;
 }
 
 function getPlanningWeekRange(timeZone, now = new Date()) {
   const safeTimeZone = trimText(timeZone) || WEEKLY_PLANNING_DEFAULT_TIMEZONE;
-  const weekday = weekdayInTimezone(now, safeTimeZone);
-  const daysSinceMonday = (weekday + 6) % 7;
-  const startDate = addUtcDays(now, -daysSinceMonday);
+  // Shift civil dates, not instants, so a change of UTC offset never moves a day.
+  const today = new Date(dayKeyInTimezone(now, safeTimeZone));
+  const startDate = addUtcDays(today, -((today.getUTCDay() + 6) % 7));
   const endDate = addUtcDays(startDate, 6);
-  const startKey = dayKeyInTimezone(startDate, safeTimeZone);
-  const endKey = dayKeyInTimezone(endDate, safeTimeZone);
+  const startKey = startDate.toISOString().slice(0, 10);
+  const endKey = endDate.toISOString().slice(0, 10);
 
   return {
     startDate,
@@ -152,8 +120,8 @@ function getPlanningWeekRange(timeZone, now = new Date()) {
     startKey,
     endKey,
     weekKey: `${startKey}_${endKey}`,
-    startLabel: formatDateLabel(startDate, safeTimeZone),
-    endLabel: formatDateLabel(endDate, safeTimeZone),
+    startLabel: formatDateLabel(startDate, "UTC"),
+    endLabel: formatDateLabel(endDate, "UTC"),
   };
 }
 
@@ -194,22 +162,6 @@ function isPlanningDateInRange(value, range) {
   );
 }
 
-function minutesInTimezone(date, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
-  const rawHour = Number(parts.find((part) => part.type === "hour")?.value || 0);
-  const rawMinute = Number(
-    parts.find((part) => part.type === "minute")?.value || 0,
-  );
-  const hour = Number.isFinite(rawHour) ? rawHour % 24 : 0;
-  const minute = Number.isFinite(rawMinute) ? rawMinute : 0;
-  return hour * 60 + minute;
-}
-
 function planningTimeToMinutes(value) {
   const raw = trimText(value);
   if (!isValidPlanningTime(raw)) return Number.POSITIVE_INFINITY;
@@ -217,11 +169,8 @@ function planningTimeToMinutes(value) {
   return hours * 60 + minutes;
 }
 
-function formatPlanningSlotTime(slot = {}) {
-  const startTime = trimText(slot.startTime || slot.time);
-  const endTime = trimText(slot.endTime);
-  if (startTime && endTime) return `${startTime} - ${endTime}`;
-  return startTime || "-";
+function formatPlanningSlotTime({ startTime, endTime }) {
+  return [startTime, endTime].filter(Boolean).join("–").replaceAll(":", "h");
 }
 
 function normalizePlanningSlot(slot = {}) {
@@ -289,149 +238,57 @@ function hashWeeklyPlanning(planning) {
     .slice(0, 16);
 }
 
-function getPlanningCounts(planning) {
-  let activeDays = 0;
-  let totalSlots = 0;
-
-  WEEKLY_PLANNING_DAY_ORDER.forEach((dayKey) => {
-    const count = Array.isArray(planning?.days?.[dayKey])
-      ? planning.days[dayKey].length
-      : 0;
-    if (count > 0) activeDays += 1;
-    totalSlots += count;
-  });
-
-  return { activeDays, totalSlots };
-}
-
-function findNextPlanningSlot(planning, range, now = new Date()) {
-  const timezone = planning?.timezone || WEEKLY_PLANNING_DEFAULT_TIMEZONE;
-  const todayKey = dayKeyInTimezone(now, timezone);
-  const nowMinutes = minutesInTimezone(now, timezone);
-
-  for (let index = 0; index < WEEKLY_PLANNING_DAY_ORDER.length; index += 1) {
-    const dayKey = WEEKLY_PLANNING_DAY_ORDER[index];
-    const slots = Array.isArray(planning?.days?.[dayKey])
-      ? planning.days[dayKey]
-      : [];
-    if (!slots.length) continue;
-
-    const dayDate = addUtcDays(range.startDate, index);
-    const datedDayKey = dayKeyInTimezone(dayDate, timezone);
-    if (datedDayKey < todayKey) continue;
-
-    for (const slot of slots) {
-      const startMinutes = planningTimeToMinutes(slot.startTime || slot.time);
-      if (datedDayKey === todayKey && startMinutes < nowMinutes) continue;
-      return { dayKey, dayDate, slot };
+function scheduleText(days, drawLabel, hasLive) {
+  // Keep the entire week, including every time, within one Discord description.
+  // Limit notes first, then titles, only when the full text doesn't fit.
+  const text = (value, limit) => truncateText(value.replace(/\s+/g, " "), limit)
+    .replace(/[\\*_`~|<>[\]]/g, "\\$&");
+  for (const [titleLimit, noteLimit] of [[512, 512], [160, 80], [64, 0], [16, 0]]) {
+    const lines = hasLive ? [] : ["Aucun stream prévu cette semaine.", ""];
+    for (const { name, date, slots } of days) {
+      const day = `**${name} ${date}**`;
+      if (!slots.length) lines.push(`🌙 ${day} · Repos`);
+      slots.forEach((slot, index) => {
+        const prefix = index ? "\u3000↳" : `🎮 ${day} ·`;
+        lines.push(`${prefix} ${text(slot.title, titleLimit)}  \`${slot.time}\``);
+        if (noteLimit && slot.note) lines.push(`-# ${text(slot.note, noteLimit)}`);
+      });
     }
+    if (drawLabel) lines.push("", "🎁 **Tirage mensuel**", `${drawLabel} à 19h00`);
+    lines.push("", "[Rejoindre le live Twitch](https://www.twitch.tv/erwayr)  ·  " +
+      "[Consulter le planning](https://erwayr.online/#planning-mobile)");
+    const description = lines.join("\n");
+    if (description.length <= 4096) return description;
   }
-
-  return null;
-}
-
-function formatPlanningNextSlot(nextSlot, timezone) {
-  if (!nextSlot?.slot) return "";
-  const dayLabel = WEEKLY_PLANNING_DAY_LABELS_FR[nextSlot.dayKey] || nextSlot.dayKey;
-  const dateLabel = formatShortDateLabel(nextSlot.dayDate, timezone);
-  const timeLabel = formatPlanningSlotTime(nextSlot.slot);
-  const title = sanitizeDiscordText(nextSlot.slot.title, "Live");
-  return `Prochain rendez-vous : **${dayLabel} ${dateLabel}** à \`${timeLabel}\` avec **${title}**.`;
-}
-
-function buildPlanningFields(planning, range) {
-  const fields = [];
-
-  WEEKLY_PLANNING_DAY_ORDER.forEach((dayKey, index) => {
-    const slots = Array.isArray(planning?.days?.[dayKey])
-      ? planning.days[dayKey]
-      : [];
-    if (!slots.length) return;
-
-    const dayDate = addUtcDays(range.startDate, index);
-    const dayLabel = WEEKLY_PLANNING_DAY_LABELS_FR[dayKey] || dayKey;
-    const emoji = WEEKLY_PLANNING_DAY_EMOJIS[dayKey] || "•";
-    const value = slots
-      .map((slot) => {
-        const time = formatPlanningSlotTime(slot);
-        const title = sanitizeDiscordText(slot.title, "Live");
-        const note = sanitizeDiscordText(slot.note);
-        return note
-          ? `\`${time}\` **${title}**\n> ${note}`
-          : `\`${time}\` **${title}**`;
-      })
-      .join("\n");
-
-    fields.push({
-      name: `${dayLabel} ${formatShortDateLabel(dayDate, planning.timezone)} ${emoji}`,
-      value: truncateText(value || "Jour off.", 1024),
-      inline: false,
-    });
-  });
-
-  if (!fields.length) {
-    fields.push({
-      name: "Cette semaine",
-      value:
-        "Aucun stream prévu pour le moment. Le planning peut encore bouger, garde un oeil sur le site.",
-      inline: false,
-    });
-  }
-
-  return fields.slice(0, 24);
-}
-
-function buildPlanningDescription(planning, range, { now = new Date() } = {}) {
-  const { activeDays, totalSlots } = getPlanningCounts(planning);
-  const nextSlot = findNextPlanningSlot(planning, range, now);
-  const lines = [
-    `Du **${range.startLabel}** au **${range.endLabel}**`,
-  ];
-
-  if (totalSlots > 0) {
-    const dayWord = activeDays > 1 ? "jours" : "jour";
-    const slotWord = totalSlots > 1 ? "rendez-vous" : "rendez-vous";
-    lines.push(
-      `Cette semaine, on se retrouve pour **${totalSlots} ${slotWord}** sur **${activeDays} ${dayWord}**.`,
-    );
-    const nextLabel = formatPlanningNextSlot(nextSlot, planning.timezone);
-    if (nextLabel) lines.push(nextLabel);
-  } else {
-    lines.push(
-      "Aucun stream n'est encore posé. Je te partage le planning dès qu'il bouge.",
-    );
-  }
-
-  if (isPlanningDateInRange(planning?.monthlyDrawDate, range)) {
-    const drawLabel = formatPlanningDateLabel(planning.monthlyDrawDate);
-    if (drawLabel) {
-      lines.push("");
-      lines.push(`Tirage mensuel : **${drawLabel} à 19h** 🎁`);
-    }
-  }
-
-  return truncateText(lines.join("\n"), 1500);
 }
 
 function buildPlanningDraft(rawPlanning, { now = new Date(), timeZone } = {}) {
   const planning = normalizeWeeklyPlanning(rawPlanning || {});
-  const effectiveTimeZone = trimText(timeZone) || planning.timezone;
-  const range = getPlanningWeekRange(effectiveTimeZone, now);
-  const planningHash = hashWeeklyPlanning(planning);
-  const description = buildPlanningDescription(planning, range, { now });
-  const fields = buildPlanningFields(planning, range);
-  const title = `${WEEKLY_PLANNING_PUBLIC_TITLE} ${WEEKLY_PLANNING_CALENDAR_ICON}`;
-  const content = `${title}\n\n${description}`;
-
+  const range = getPlanningWeekRange(trimText(timeZone) || planning.timezone, now);
+  const title = formatWeekTitle(range.startKey, range.endKey);
+  const days = WEEKLY_PLANNING_DAY_ORDER.map((key, index) => ({
+    name: WEEKLY_PLANNING_DAY_LABELS_FR[key],
+    date: addUtcDays(range.startDate, index).toISOString().slice(8, 10),
+    slots: planning.days[key].map((slot) => ({ ...slot, time: formatPlanningSlotTime(slot) })),
+  }));
+  const hasLive = days.some((day) => day.slots.length);
+  const drawLabel = isPlanningDateInRange(planning.monthlyDrawDate, range)
+    ? new Date(planning.monthlyDrawDate).toLocaleDateString("fr-FR", {
+        timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
+      })
+    : "";
+  const description = scheduleText(days, drawLabel, hasLive);
   return {
     planning,
     range,
     weekKey: range.weekKey,
-    planningHash,
+    planningHash: hashWeeklyPlanning(planning),
     title,
+    days,
+    hasLive,
+    drawLabel,
     description,
-    fields,
-    content,
+    content: `${title}\n\n${description}`,
   };
 }
 
@@ -483,34 +340,47 @@ function buildPlanningActionRow(draft, { disabled = false } = {}) {
   );
 }
 
+function planningAltText(draft) {
+  const lines = [`Planning Erwayr · ${draft.title}`];
+  if (draft.drawLabel) lines.push(`Tirage mensuel le ${draft.drawLabel} à 19h00`);
+  for (const { name, date, slots } of draft.days) {
+    const times = slots.map((slot) => `${slot.time} ${slot.title}`);
+    lines.push(`${name} ${date} · ${times.join(", ") || "Repos"}`);
+  }
+  return truncateText(lines.join("\n"), 1024);
+}
+
 function buildPlanningMessagePayload(
   draft,
-  { test = false, review = false, disabled = false } = {},
+  { test = false, review = false, disabled = false, poster } = {},
 ) {
-  const embed = new EmbedBuilder()
-    .setTitle(test ? `TEST - ${WEEKLY_PLANNING_PUBLIC_TITLE} 🧪` : draft.title)
-    .setDescription(draft.description)
-    .setColor(test ? 0xf59e0b : review ? 0x60a5fa : 0x8b5cf6)
-    .setFooter({
-      text: `Planning Erwayr • ${draft.range.startKey} -> ${draft.range.endKey}`,
-    })
-    .setTimestamp(new Date());
-  if (Array.isArray(draft.fields) && draft.fields.length) {
-    embed.addFields(draft.fields);
-  }
-
-  const content = test
-    ? "**TEST - non publié** 🧪\nVoici le rendu qui serait envoyé dans le canal annonces."
+  const greeting = draft.hasLive
+    ? "⚔️ **Salut les Loulous !**\nRetrouvez-moi cette semaine pour de nouvelles aventures !"
+    : "🌙 **Salut les Loulous !**\nCette semaine, le Gardien prend une pause.";
+  const notice = test
+    ? "**TEST - non publié** 🧪\n\n"
     : review
-      ? "**Brouillon planning à valider** 📝\nClique sur **Valider** pour publier, ou **Refuser** si tu veux modifier le site avant."
-      : `**${WEEKLY_PLANNING_PUBLIC_TITLE}** ${WEEKLY_PLANNING_CALENDAR_ICON}`;
-
-  return {
-    content,
+      ? "**Brouillon du planning** · Valide pour publier ou refuse pour le modifier sur le site.\n\n"
+      : "";
+  const embed = new EmbedBuilder().setColor(0xe4b765);
+  const payload = {
+    content: notice + greeting,
     embeds: [embed],
     components: review ? [buildPlanningActionRow(draft, { disabled })] : [],
     allowedMentions: { parse: [] },
   };
+  if (poster) {
+    const name = `planning-${draft.range.startKey}.png`;
+    payload.files = [{
+      attachment: poster,
+      name,
+      description: planningAltText(draft),
+    }];
+    embed.setImage(`attachment://${name}`);
+  } else {
+    embed.setTitle(draft.title).setDescription(draft.description);
+  }
+  return payload;
 }
 
 function normalizeApproverIds(value) {
@@ -554,6 +424,8 @@ function createWeeklyPlanningPublisher({
   admin,
   client,
   config,
+  helix,
+  renderPoster = renderPlanningPoster,
   defaultReviewChannelId,
   defaultPublicChannelId,
   timeZone,
@@ -575,6 +447,28 @@ function createWeeklyPlanningPublisher({
 
   const stateDoc = (weekKey) =>
     db.collection(WEEKLY_PLANNING_ANNOUNCEMENTS_COLLECTION).doc(weekKey);
+  const resolveCovers = createPlanningCoverResolver({ helix });
+
+  async function sendPlanning(channel, draft, options = {}) {
+    let poster;
+    try {
+      const titles = draft.days.flatMap((day) => day.slots.map((slot) => slot.title));
+      const covers = await resolveCovers(titles);
+      poster = await renderPoster(draft, covers);
+    } catch (error) {
+      console.warn("[weekly-planning] affiche indisponible", error?.message);
+    }
+
+    try {
+      return await channel.send(buildPlanningMessagePayload(draft, { ...options, poster }));
+    } catch (error) {
+      // Only retry a definitive size/permission rejection, never an uncertain send.
+      const refused = [40005, 50013].includes(error?.code) || error?.status === 413;
+      if (!poster || !refused) throw error;
+      console.warn("[weekly-planning] pièce jointe refusée, envoi du texte seul");
+      return channel.send(buildPlanningMessagePayload(draft, options));
+    }
+  }
 
   async function loadCurrentDraft({ now = new Date() } = {}) {
     const snap = await db
@@ -600,12 +494,12 @@ function createWeeklyPlanningPublisher({
   async function sendPlanningTest({ channelId = reviewChannelId, now = new Date() } = {}) {
     const draft = await loadCurrentDraft({ now });
     const channel = await fetchTextChannel(channelId);
-    const message = await channel.send(
-      buildPlanningMessagePayload(draft, { test: true }),
-    );
+    const message = await sendPlanning(channel, draft, { test: true });
     return { draft, message };
   }
 
+  // Rendering can overlap a second manual request or the Monday job.
+  const activePreviews = new Set();
   async function createPlanningPreview({
     channelId = reviewChannelId,
     requestedBy = null,
@@ -613,6 +507,18 @@ function createWeeklyPlanningPublisher({
     now = new Date(),
   } = {}) {
     const draft = await loadCurrentDraft({ now });
+    if (activePreviews.has(draft.weekKey)) {
+      return { draft, skipped: true, reason: "processing" };
+    }
+    activePreviews.add(draft.weekKey);
+    try {
+      return await sendPreview(draft, channelId, requestedBy, source);
+    } finally {
+      activePreviews.delete(draft.weekKey);
+    }
+  }
+
+  async function sendPreview(draft, channelId, requestedBy, source) {
     const docRef = stateDoc(draft.weekKey);
     const existingSnap = await docRef.get();
     if (existingSnap.exists) {
@@ -627,8 +533,7 @@ function createWeeklyPlanningPublisher({
     }
 
     const channel = await fetchTextChannel(channelId);
-    const payload = buildPlanningMessagePayload(draft, { review: true });
-    const message = await channel.send(payload);
+    const message = await sendPlanning(channel, draft, { review: true });
 
     await docRef.set(
       {
@@ -701,7 +606,7 @@ function createWeeklyPlanningPublisher({
 
     try {
       const channel = await fetchTextChannel(publicChannelId);
-      const message = await channel.send(buildPlanningMessagePayload(draft));
+      const message = await sendPlanning(channel, draft);
       await docRef.update({
         status: "sent",
         publicChannelId,
