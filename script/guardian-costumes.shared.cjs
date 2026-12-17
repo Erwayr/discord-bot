@@ -2,7 +2,7 @@
 const { COMMUNITY_PACK, LEGACY_COMMUNITY_PACK, isCommunityPackCosmeticId, normalizeCommunityPackGrant } = require("./community-pack.shared.cjs");
 const { NOEL_2026_EVENT, getSeasonalEventById } = require("./seasonal-cosmetics.shared.cjs");
 const { normalizeNoelPackGrant } = require("./noel-pack.shared.cjs");
-const { BOSS_REWARD_IDS, hasBossReward } = require("./guardian-boss-ownership.shared.cjs");
+const { BOSS_REWARD_IDS, DRAGON_REWARD_IDS, QUEEN_REWARD_IDS, MEDIUM_REWARD_IDS, bossRewardType, hasBossReward } = require("./guardian-boss-ownership.shared.cjs");
 
 // Credential-free catalog, shared by the site, Functions and the presence bot.
 const HALLOWEEN_COSTUME_ID = "halloween-2026";
@@ -16,6 +16,14 @@ const HALLOWEEN_EVENT_START_MS = Date.parse("2026-10-23T22:00:00.000Z");
 const HALLOWEEN_EVENT_END_MS = Date.parse("2026-11-07T23:00:00.000Z");
 const BOSS_COSTUME_PATH = `assets/guardian/costumes/${BOSS_REWARD_IDS.costumeId}/`;
 const BOSS_COSTUME_TITLE = "Sentinelle des Ruines";
+const DRAGON_COSTUME_PATH = `assets/guardian/costumes/${DRAGON_REWARD_IDS.costumeId}/`;
+const DRAGON_COSTUME_TITLE = "Sentinelle des Braises";
+const QUEEN_COSTUME_PATH = `assets/guardian/costumes/${QUEEN_REWARD_IDS.costumeId}/`;
+const QUEEN_COSTUME_TITLE = "Voile des Lames";
+const VOLT_COSTUME_PATH = `assets/guardian/costumes/${MEDIUM_REWARD_IDS["volt-lab"].costumeId}/`;
+const VOLT_COSTUME_TITLE = "Cuirasse du Ressuscité";
+const FROST_COSTUME_PATH = `assets/guardian/costumes/${MEDIUM_REWARD_IDS["frost-bastion"].costumeId}/`;
+const FROST_COSTUME_TITLE = "Pelisse de Boréal";
 const COSTUMES = Object.freeze([Object.freeze({
   id: HALLOWEEN_COSTUME_ID,
   title: "Épouvantail d’Halloween",
@@ -52,6 +60,34 @@ const COSTUMES = Object.freeze([Object.freeze({
   thumbnail: `${BOSS_COSTUME_PATH}preview.webp`,
   fallback: `${BOSS_COSTUME_PATH}fallback.png`,
   appearanceMode: "clothes", hideHair: false, coversHands: true, acquisitionMode: "boss-reward",
+}), Object.freeze({
+  id: DRAGON_REWARD_IDS.costumeId, title: DRAGON_COSTUME_TITLE, label: DRAGON_COSTUME_TITLE,
+  description: "Armure d’obsidienne, écailles forgées et liserés de braise.",
+  model: `${DRAGON_COSTUME_PATH}costume.glb`,
+  thumbnail: `${DRAGON_COSTUME_PATH}preview.webp`,
+  fallback: `${DRAGON_COSTUME_PATH}fallback.png`,
+  appearanceMode: "clothes", hideHair: false, coversHands: true, acquisitionMode: "boss-reward",
+}), Object.freeze({
+  id: QUEEN_REWARD_IDS.costumeId, title: QUEEN_COSTUME_TITLE, label: QUEEN_COSTUME_TITLE,
+  description: "Capuche gris cendre, bandeau sombre et longs pans de tissu fendus aux avant-bras.",
+  model: `${QUEEN_COSTUME_PATH}costume.glb`,
+  thumbnail: `${QUEEN_COSTUME_PATH}preview.webp`,
+  fallback: `${QUEEN_COSTUME_PATH}fallback.png`,
+  appearanceMode: "clothes", hideHair: true, coversHands: true, acquisitionMode: "boss-reward",
+}), Object.freeze({
+  id: MEDIUM_REWARD_IDS["volt-lab"].costumeId, title: VOLT_COSTUME_TITLE, label: VOLT_COSTUME_TITLE,
+  description: "Masque de Galvan en métal patiné, bobines de cuivre et cœur de verre turquoise.",
+  model: `${VOLT_COSTUME_PATH}costume.glb`,
+  thumbnail: `${VOLT_COSTUME_PATH}preview.webp`,
+  fallback: `${VOLT_COSTUME_PATH}fallback.png`,
+  appearanceMode: "full-body", acquisitionMode: "boss-reward",
+}), Object.freeze({
+  id: MEDIUM_REWARD_IDS["frost-bastion"].costumeId, title: FROST_COSTUME_TITLE, label: FROST_COSTUME_TITLE,
+  description: "Capuche d’ours blanc, épaulières de glace cerclées d’or et étoile polaire sur le plastron.",
+  model: `${FROST_COSTUME_PATH}costume.glb`,
+  thumbnail: `${FROST_COSTUME_PATH}preview.webp`,
+  fallback: `${FROST_COSTUME_PATH}fallback.png`,
+  appearanceMode: "clothes", hideHair: true, coversHands: true, acquisitionMode: "boss-reward",
 })]);
 const TWITCH_ID_FIELDS = Object.freeze(["twitch_id", "twitchId", "twitchUserId", "user_id"]);
 
@@ -81,7 +117,7 @@ function costumeGrantId(twitchUserId, id) {
 function ownsCostume(profile = {}, id) {
   if (id === BASE_COSTUME) return true;
   if (!getCostume(id)) return false;
-  if (id === BOSS_REWARD_IDS.costumeId) return hasBossReward(profile, id);
+  if (bossRewardType(id) === "costume") return hasBossReward(profile, id);
   const linkedIds = TWITCH_ID_FIELDS.map(field => profile?.[field]).filter(value => value != null && value !== "").map(String);
   const canonical = normalizeCostumeId(id);
   const candidates = canonical === COMMUNITY_BUS_DRIVER_COSTUME_ID ? [canonical, LEGACY_COMMUNITY_PACK.costumeId] : [canonical];
@@ -94,6 +130,7 @@ function ownsCostume(profile = {}, id) {
   });
 }
 
-module.exports = { HALLOWEEN_COSTUME_ID, NOEL_COSTUME_ID, COMMUNITY_ASTRAL_COSTUME_ID, COMMUNITY_BUS_DRIVER_COSTUME_ID, BASE_COSTUME, COSTUMES, COSTUME_TIMEZONE,
+module.exports = { HALLOWEEN_COSTUME_ID, NOEL_COSTUME_ID, COMMUNITY_ASTRAL_COSTUME_ID, COMMUNITY_BUS_DRIVER_COSTUME_ID,
+  QUEEN_COSTUME_TITLE, VOLT_COSTUME_TITLE, FROST_COSTUME_TITLE, BASE_COSTUME, COSTUMES, COSTUME_TIMEZONE,
   HALLOWEEN_EVENT_START_MS, HALLOWEEN_EVENT_END_MS, TWITCH_ID_FIELDS,
   normalizeCostumeId, getCostume, getCostumeAppearanceMode, costumeEventState, isCostumePresenceEligible, ownsCostume, costumeGrantId };

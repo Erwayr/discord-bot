@@ -2,7 +2,10 @@
 
 // Canonical, credential-free catalog; copied to the bot by guardian:sync.
 const { BASE_WEAPON_SKIN, ownsWeaponSkin, getWeaponSkinOption } = require("./guardian-weapon-skin-options.shared.cjs");
+const { DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS, VOLT_BOSS_WEAPON_IDS, VOLT_WEAPON_TITLES,
+  FROST_BOSS_WEAPON_IDS, FROST_WEAPON_TITLES } = require("./guardian-boss-ownership.shared.cjs");
 const WEAPONS = ["sword", "bow", "hammer", "staff"];
+const EVOLUTION_BASE_THEMES = ["dragon-braises", "queen-crypt", "volt-lab", "frost-bastion"];
 // Fifteen additional designs per weapon. The original elemental IDs stay valid.
 const THEMES = [
   ["frost", "#a8ebff", "Cristaux de givre, arêtes de glace et gravures argentées.", ["Lame du Givre", "Arc des Glaciers", "Maillet du Permafrost", "Sceptre de l’Hiver"]],
@@ -31,13 +34,23 @@ const WEAPON_SKINS = Object.freeze([
   ...WEAPONS.map((weapon, index) => [`${weapon}-ruins`, weapon,
     ["Lame des Ruines", "Arc des Ruines", "Marteau des Ruines", "Sceptre des Ruines"][index],
     "#68d7c4", "Pierre ancienne, bronze grave et energie runique du Colosse des Ruines.", "ruins"]),
+  ...DRAGON_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index],
+    ["Lame du Repaire", "Arc du Repaire", "Marteau du Repaire", "Sceptre du Repaire"][index],
+    "#ff713b", "Obsidienne forgée, écailles et braises du Dragon du Repaire.", "dragon-braises"]),
+  ...QUEEN_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index],
+    ["Lame de la Crypte", "Arc de la Crypte", "Marteau de la Crypte", "Sceptre de la Crypte"][index],
+    "#c697ef", "Acier patiné, argent gravé et améthyste de la Crypte.", "queen-crypt"]),
+  ...VOLT_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index], VOLT_WEAPON_TITLES[index],
+    "#37efea", "Bobines de cuivre, verre turquoise et éclairs violets du Laboratoire de Galvan.", "volt-lab"]),
+  ...FROST_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index], FROST_WEAPON_TITLES[index],
+    "#68efcf", "Acier bleui, or gravé et glace aux reflets d’aurore du Bastion de Boréal.", "frost-bastion"]),
 ].map(([id, weapon, title, color, description, theme, variant]) => Object.freeze({
   id, weapon, title, minLevel: getWeaponSkinOption(id).minLevel, color, description, rarity: "epic", basePrice: 0,
   ...(theme ? { theme, variant } : {}),
   ...(getWeaponSkinOption(id).acquisitionMode === "boss-reward"
     ? { acquisitionMode: "boss-reward", progressionMode: "boss-materials" } : {}),
-  model: `assets/guardian/weapon-skins/${id}.glb`,
-  thumbnail: `assets/guardian/weapon-skins/${id}.webp`,
+  model: EVOLUTION_BASE_THEMES.includes(theme) ? `assets/guardian/weapon-evolution/${id}-form-1.glb` : `assets/guardian/weapon-skins/${id}.glb`,
+  thumbnail: EVOLUTION_BASE_THEMES.includes(theme) ? `assets/guardian/weapon-evolution/${id}-form-1.webp` : `assets/guardian/weapon-skins/${id}.webp`,
 })));
 function getWeaponSkin(id) { return WEAPON_SKINS.find(skin => skin.id === id) || null; }
 function weaponSkinWallet(profile = {}) {

@@ -8,7 +8,7 @@ const WEAPON_SKIN_OPTIONS = Object.freeze([
   ["sword-embers","sword",0], ["bow-thorns","bow",0], ["hammer-storm","hammer",0], ["staff-void","staff",0],
   ...THEMES.flatMap((theme,index)=>WEAPONS.map(weapon=>[`${weapon}-${theme}`,weapon,(index+1)*10])),
 ].map(([id,weapon,minLevel])=>Object.freeze({id,weapon,minLevel})).concat(
-  WEAPONS.map(weapon => Object.freeze({ id: `${weapon}-ruins`, weapon, minLevel: 0,
+  BOSS_WEAPON_IDS.map(id => Object.freeze({ id, weapon: id.split("-")[0], minLevel: 0,
     acquisitionMode: "boss-reward", progressionMode: "boss-materials" }))));
 const getWeaponSkinOption = id => WEAPON_SKIN_OPTIONS.find(skin=>skin.id===id)||null;
 function ownsWeaponSkin(profile,id) {
