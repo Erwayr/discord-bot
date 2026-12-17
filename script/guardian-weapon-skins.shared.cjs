@@ -2,10 +2,11 @@
 
 // Canonical, credential-free catalog; copied to the bot by guardian:sync.
 const { BASE_WEAPON_SKIN, ownsWeaponSkin, getWeaponSkinOption } = require("./guardian-weapon-skin-options.shared.cjs");
-const { DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS, VOLT_BOSS_WEAPON_IDS, VOLT_WEAPON_TITLES,
-  FROST_BOSS_WEAPON_IDS, FROST_WEAPON_TITLES } = require("./guardian-boss-ownership.shared.cjs");
+const { DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS, VOLT_BOSS_WEAPON_IDS,
+  FROST_BOSS_WEAPON_IDS, SYLVAN_BOSS_WEAPON_IDS } = require("./guardian-boss-ownership.shared.cjs");
+const { VOLT_WEAPON_TITLES, FROST_WEAPON_TITLES, SYLVAN_WEAPON_TITLES } = require("./guardian-boss-weapon-titles.shared.cjs");
 const WEAPONS = ["sword", "bow", "hammer", "staff"];
-const EVOLUTION_BASE_THEMES = ["dragon-braises", "queen-crypt", "volt-lab", "frost-bastion"];
+const EVOLUTION_BASE_THEMES = ["dragon-braises", "queen-crypt", "volt-lab", "frost-bastion", "sylvan-heart"];
 // Fifteen additional designs per weapon. The original elemental IDs stay valid.
 const THEMES = [
   ["frost", "#a8ebff", "Cristaux de givre, arêtes de glace et gravures argentées.", ["Lame du Givre", "Arc des Glaciers", "Maillet du Permafrost", "Sceptre de l’Hiver"]],
@@ -44,6 +45,8 @@ const WEAPON_SKINS = Object.freeze([
     "#37efea", "Bobines de cuivre, verre turquoise et éclairs violets du Laboratoire de Galvan.", "volt-lab"]),
   ...FROST_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index], FROST_WEAPON_TITLES[index],
     "#68efcf", "Acier bleui, or gravé et glace aux reflets d’aurore du Bastion de Boréal.", "frost-bastion"]),
+  ...SYLVAN_BOSS_WEAPON_IDS.map((id, index) => [id, WEAPONS[index], SYLVAN_WEAPON_TITLES[index],
+    "#b9ed65", "Bois noueux, feuillage fleuri et sève ambrée du Sanctuaire de Sylvar.", "sylvan-heart"]),
 ].map(([id, weapon, title, color, description, theme, variant]) => Object.freeze({
   id, weapon, title, minLevel: getWeaponSkinOption(id).minLevel, color, description, rarity: "epic", basePrice: 0,
   ...(theme ? { theme, variant } : {}),

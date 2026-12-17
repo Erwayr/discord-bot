@@ -1,10 +1,11 @@
 "use strict";
 
 const { BOSS_WEAPON_IDS, GOLEM_BOSS_WEAPON_IDS, DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS,
-  VOLT_BOSS_WEAPON_IDS, VOLT_WEAPON_TITLES, FROST_BOSS_WEAPON_IDS, FROST_WEAPON_TITLES,
+  VOLT_BOSS_WEAPON_IDS, FROST_BOSS_WEAPON_IDS, SYLVAN_BOSS_WEAPON_IDS,
   BOSS_REWARD_IDS, DRAGON_REWARD_IDS, QUEEN_REWARD_IDS, MEDIUM_REWARD_IDS, isBossRewardGrant, hasBossReward } = require("./guardian-boss-ownership.shared.cjs");
+const { VOLT_WEAPON_TITLES, FROST_WEAPON_TITLES, SYLVAN_WEAPON_TITLES } = require("./guardian-boss-weapon-titles.shared.cjs");
 const { BOSS_WEAPON_EVOLUTION_COSTS, BOSS_MATERIAL_FAMILIES } = require("./guardian-boss-materials.shared.cjs");
-const { QUEEN_COSTUME_TITLE, VOLT_COSTUME_TITLE, FROST_COSTUME_TITLE } = require("./guardian-costumes.shared.cjs");
+const { QUEEN_COSTUME_TITLE, VOLT_COSTUME_TITLE, FROST_COSTUME_TITLE, SYLVAN_COSTUME_TITLE } = require("./guardian-costumes.shared.cjs");
 const weaponTitle = id => ({ sword: "Lame", bow: "Arc", hammer: "Marteau", staff: "Sceptre" })[id.split("-")[0]];
 const freezeLootItems = items => Object.freeze(items.map(item => Object.freeze({ ...item, acquisitionMode: "boss-reward" })));
 const BOSS_LOOT_ITEMS = freezeLootItems([
@@ -56,8 +57,12 @@ const FROST_LOOT_ITEMS = freezeLootItems([
   ...FROST_LOOT_ITEMS_V7,
   { id: MEDIUM_REWARD_IDS["frost-bastion"].costumeId, type: "costume", rarity: "legendary", title: FROST_COSTUME_TITLE },
 ]);
+const SYLVAN_LOOT_ITEMS = freezeLootItems([
+  ...mediumWeaponLoot("sylvan-heart", SYLVAN_BOSS_WEAPON_IDS, SYLVAN_WEAPON_TITLES),
+  { id: MEDIUM_REWARD_IDS["sylvan-heart"].costumeId, type: "costume", rarity: "legendary", title: SYLVAN_COSTUME_TITLE },
+]);
 const ALL_BOSS_LOOT_ITEMS = Object.freeze([...BOSS_LOOT_ITEMS, ...DRAGON_LOOT_ITEMS, ...QUEEN_LOOT_ITEMS,
-  ...VOLT_LOOT_ITEMS, ...FROST_LOOT_ITEMS, ...MEDIUM_LOOT_ITEMS_V4["sylvan-heart"]]);
+  ...VOLT_LOOT_ITEMS, ...FROST_LOOT_ITEMS, ...SYLVAN_LOOT_ITEMS]);
 const BOSS_RARITY_WEIGHTS = Object.freeze({ common: 50, rare: 30, epic: 15, legendary: 5 });
 const MEDIUM_RARITY_WEIGHTS = Object.freeze({ common: 50, rare: 30, epic: 20 });
 const BOSS_DUPLICATE_MATERIALS = Object.freeze({ common: { runicShards: 2, ancientCores: 0 }, rare: { runicShards: 5, ancientCores: 1 }, epic: { runicShards: 10, ancientCores: 1 }, legendary: { runicShards: 20, ancientCores: 2 } });
@@ -74,13 +79,13 @@ const VOLT_WEAPONS_LOOT_VERSION = 5;
 const VOLT_LOOT_VERSION = 6;
 const FROST_WEAPONS_LOOT_VERSION = 7;
 const FROST_LOOT_VERSION = 8;
+const SYLVAN_LOOT_VERSION = 9;
 const LATEST_LOOT_VERSIONS = Object.freeze({ "dragon-lair": DRAGON_LOOT_VERSION, "queen-crypt": QUEEN_LOOT_VERSION,
-  "volt-lab": VOLT_LOOT_VERSION, "frost-bastion": FROST_LOOT_VERSION, "sylvan-heart": MEDIUM_LOOT_VERSION });
+  "volt-lab": VOLT_LOOT_VERSION, "frost-bastion": FROST_LOOT_VERSION, "sylvan-heart": SYLVAN_LOOT_VERSION });
 const MEDIUM_ENCOUNTERS = Object.freeze({ "volt-lab": /^volt_\d{8,}$/, "frost-bastion": /^frost_\d{8,}$/, "sylvan-heart": /^sylvan_\d{8,}$/ });
 function bossRarityWeights(bossId, version = LATEST_LOOT_VERSIONS[bossId] ?? 1) {
-  if (bossId === "volt-lab" && version === VOLT_LOOT_VERSION
-    || bossId === "frost-bastion" && version === FROST_LOOT_VERSION) return BOSS_RARITY_WEIGHTS;
-  return Object.hasOwn(MEDIUM_REWARD_IDS, bossId) ? MEDIUM_RARITY_WEIGHTS : BOSS_RARITY_WEIGHTS;
+  return Object.hasOwn(MEDIUM_REWARD_IDS, bossId) && version !== LATEST_LOOT_VERSIONS[bossId]
+    ? MEDIUM_RARITY_WEIGHTS : BOSS_RARITY_WEIGHTS;
 }
 function bossLootItemsFor(bossId, version = LATEST_LOOT_VERSIONS[bossId] ?? 1) {
   if (version === 1 && (bossId === "golem-ruins" || bossId === "dragon-lair")) return BOSS_LOOT_ITEMS;
@@ -91,6 +96,7 @@ function bossLootItemsFor(bossId, version = LATEST_LOOT_VERSIONS[bossId] ?? 1) {
   if (version === VOLT_LOOT_VERSION && bossId === "volt-lab") return VOLT_LOOT_ITEMS;
   if (version === FROST_WEAPONS_LOOT_VERSION && bossId === "frost-bastion") return FROST_LOOT_ITEMS_V7;
   if (version === FROST_LOOT_VERSION && bossId === "frost-bastion") return FROST_LOOT_ITEMS;
+  if (version === SYLVAN_LOOT_VERSION && bossId === "sylvan-heart") return SYLVAN_LOOT_ITEMS;
   return null;
 }
 function createBossLootSnapshot(bossId) {
@@ -135,6 +141,6 @@ function drawBossLoot({ rarityRoll, itemRoll, owns = () => false, items = BOSS_L
 module.exports = { BOSS_WEAPON_IDS, BOSS_REWARD_IDS, DRAGON_REWARD_IDS, QUEEN_REWARD_IDS, BOSS_LOOT_ITEMS, DRAGON_LOOT_ITEMS, QUEEN_LOOT_ITEMS, ALL_BOSS_LOOT_ITEMS,
   BOSS_RARITY_WEIGHTS, BOSS_DUPLICATE_MATERIALS, BOSS_GUARANTEED_MATERIALS, BOSS_CHEST_XP, BOSS_CHEST_VICTORY_XP, BOSS_CHEST_POPS,
   DRAGON_LOOT_VERSION, QUEEN_LOOT_VERSION, MEDIUM_LOOT_VERSION, VOLT_WEAPONS_LOOT_VERSION, VOLT_LOOT_VERSION,
-  FROST_WEAPONS_LOOT_VERSION, FROST_LOOT_VERSION,
+  FROST_WEAPONS_LOOT_VERSION, FROST_LOOT_VERSION, SYLVAN_LOOT_VERSION,
   MEDIUM_REWARD_IDS, bossRarityWeights, bossLootItemsFor, createBossLootSnapshot,
   BOSS_WEAPON_EVOLUTION_COSTS, getBossLootItem, bossLootDisplayTitle, normalizeBossRewardGrant, isSoloBattleId, bossRewardProofFromClaim, hasBossReward, drawBossLoot };

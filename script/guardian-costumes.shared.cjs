@@ -24,6 +24,8 @@ const VOLT_COSTUME_PATH = `assets/guardian/costumes/${MEDIUM_REWARD_IDS["volt-la
 const VOLT_COSTUME_TITLE = "Cuirasse du Ressuscité";
 const FROST_COSTUME_PATH = `assets/guardian/costumes/${MEDIUM_REWARD_IDS["frost-bastion"].costumeId}/`;
 const FROST_COSTUME_TITLE = "Pelisse de Boréal";
+const SYLVAN_COSTUME_PATH = `assets/guardian/costumes/${MEDIUM_REWARD_IDS["sylvan-heart"].costumeId}/`;
+const SYLVAN_COSTUME_TITLE = "Armure du Cœur sylvestre";
 const COSTUMES = Object.freeze([Object.freeze({
   id: HALLOWEEN_COSTUME_ID,
   title: "Épouvantail d’Halloween",
@@ -88,6 +90,13 @@ const COSTUMES = Object.freeze([Object.freeze({
   thumbnail: `${FROST_COSTUME_PATH}preview.webp`,
   fallback: `${FROST_COSTUME_PATH}fallback.png`,
   appearanceMode: "clothes", hideHair: true, coversHands: true, acquisitionMode: "boss-reward",
+}), Object.freeze({
+  id: MEDIUM_REWARD_IDS["sylvan-heart"].costumeId, title: SYLVAN_COSTUME_TITLE, label: SYLVAN_COSTUME_TITLE,
+  description: "Écorce sculptée, ramures feuillues et fleurs roses autour du cœur d’ambre de Sylvar.",
+  model: `${SYLVAN_COSTUME_PATH}costume.glb`,
+  thumbnail: `${SYLVAN_COSTUME_PATH}preview.webp`,
+  fallback: `${SYLVAN_COSTUME_PATH}fallback.png`,
+  appearanceMode: "clothes", hideHair: true, coversHands: true, acquisitionMode: "boss-reward",
 })]);
 const TWITCH_ID_FIELDS = Object.freeze(["twitch_id", "twitchId", "twitchUserId", "user_id"]);
 
@@ -131,6 +140,6 @@ function ownsCostume(profile = {}, id) {
 }
 
 module.exports = { HALLOWEEN_COSTUME_ID, NOEL_COSTUME_ID, COMMUNITY_ASTRAL_COSTUME_ID, COMMUNITY_BUS_DRIVER_COSTUME_ID,
-  QUEEN_COSTUME_TITLE, VOLT_COSTUME_TITLE, FROST_COSTUME_TITLE, BASE_COSTUME, COSTUMES, COSTUME_TIMEZONE,
+  QUEEN_COSTUME_TITLE, VOLT_COSTUME_TITLE, FROST_COSTUME_TITLE, SYLVAN_COSTUME_TITLE, BASE_COSTUME, COSTUMES, COSTUME_TIMEZONE,
   HALLOWEEN_EVENT_START_MS, HALLOWEEN_EVENT_END_MS, TWITCH_ID_FIELDS,
   normalizeCostumeId, getCostume, getCostumeAppearanceMode, costumeEventState, isCostumePresenceEligible, ownsCostume, costumeGrantId };

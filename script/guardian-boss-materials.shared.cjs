@@ -1,7 +1,7 @@
 "use strict";
 
 const { BOSS_WEAPON_IDS, DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS, VOLT_BOSS_WEAPON_IDS,
-  FROST_BOSS_WEAPON_IDS, MEDIUM_REWARD_IDS } = require("./guardian-boss-ownership.shared.cjs");
+  FROST_BOSS_WEAPON_IDS, SYLVAN_BOSS_WEAPON_IDS, MEDIUM_REWARD_IDS } = require("./guardian-boss-ownership.shared.cjs");
 
 const DRAGON_MATERIAL_FAMILY = "dragon-braises";
 const QUEEN_MATERIAL_FAMILY = "queen-crypt";
@@ -37,12 +37,14 @@ const themedEvolutionCosts = bossId => Object.freeze(BOSS_WEAPON_EVOLUTION_COSTS
 const DRAGON_WEAPON_EVOLUTION_COSTS = themedEvolutionCosts("dragon-lair");
 const QUEEN_WEAPON_EVOLUTION_COSTS = themedEvolutionCosts("queen-crypt");
 const VOLT_WEAPON_EVOLUTION_COSTS = themedEvolutionCosts("volt-lab");
+const SYLVAN_WEAPON_EVOLUTION_COSTS = themedEvolutionCosts("sylvan-heart");
 const FROST_WEAPON_EVOLUTION_COSTS = themedEvolutionCosts("frost-bastion");
 
 function bossWeaponEvolutionCost(weaponKey, currentForm) {
   if (!BOSS_WEAPON_IDS.includes(weaponKey)) return null;
   const costs = QUEEN_BOSS_WEAPON_IDS.includes(weaponKey) ? QUEEN_WEAPON_EVOLUTION_COSTS
     : VOLT_BOSS_WEAPON_IDS.includes(weaponKey) ? VOLT_WEAPON_EVOLUTION_COSTS
+    : SYLVAN_BOSS_WEAPON_IDS.includes(weaponKey) ? SYLVAN_WEAPON_EVOLUTION_COSTS
     : FROST_BOSS_WEAPON_IDS.includes(weaponKey) ? FROST_WEAPON_EVOLUTION_COSTS
     : DRAGON_BOSS_WEAPON_IDS.includes(weaponKey) ? DRAGON_WEAPON_EVOLUTION_COSTS : BOSS_WEAPON_EVOLUTION_COSTS;
   return costs[currentForm - 1] ?? null;

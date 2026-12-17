@@ -7,30 +7,26 @@ const GOLEM_BOSS_WEAPON_IDS = themeWeapons("ruins");
 const DRAGON_BOSS_WEAPON_IDS = themeWeapons("dragon-braises");
 const QUEEN_BOSS_WEAPON_IDS = themeWeapons("queen-crypt");
 const VOLT_BOSS_WEAPON_IDS = themeWeapons("volt-lab");
-const VOLT_WEAPON_TITLES = Object.freeze(["Suture de Galvan", "Arc des Bobines", "Poing du Ressuscité", "Sceptre du Réveil"]);
 const FROST_BOSS_WEAPON_IDS = themeWeapons("frost-bastion");
-const FROST_WEAPON_TITLES = Object.freeze(["Croc de Boréal", "Arc des Aurores", "Heurtoir du Bastion", "Sceptre de l’Étoile polaire"]);
+const SYLVAN_BOSS_WEAPON_IDS = themeWeapons("sylvan-heart");
 const BOSS_WEAPON_IDS = Object.freeze([...GOLEM_BOSS_WEAPON_IDS, ...DRAGON_BOSS_WEAPON_IDS, ...QUEEN_BOSS_WEAPON_IDS,
-  ...VOLT_BOSS_WEAPON_IDS, ...FROST_BOSS_WEAPON_IDS]);
+  ...VOLT_BOSS_WEAPON_IDS, ...FROST_BOSS_WEAPON_IDS, ...SYLVAN_BOSS_WEAPON_IDS]);
 const themeRewards = (theme, rune) => Object.freeze({
   frameId: `card-frame-boss-${theme}`, barId: `boss-${theme}`, costumeId: `${theme}-warden`, runeId: `rune-${rune}`,
 });
 const BOSS_REWARD_IDS = themeRewards("ruins", "warden");
 const DRAGON_REWARD_IDS = themeRewards("dragon-braises", "braises");
 const QUEEN_REWARD_IDS = themeRewards("queen-crypt", "crypt");
-const mediumRewards = (bossId, runeId) => Object.freeze({
-  frameId: `card-frame-boss-${bossId}`, barId: `boss-${bossId}`, runeId,
-});
 const MEDIUM_REWARD_IDS = Object.freeze({
   "volt-lab": themeRewards("volt-lab", "volt"),
   "frost-bastion": themeRewards("frost-bastion", "frost"),
-  "sylvan-heart": mediumRewards("sylvan-heart", "rune-sylvan"),
+  "sylvan-heart": themeRewards("sylvan-heart", "sylvan"),
 });
 const REWARD_TYPES = new Map([
   ...BOSS_WEAPON_IDS.map(id => [id, "weapon"]),
   ...[BOSS_REWARD_IDS, DRAGON_REWARD_IDS, QUEEN_REWARD_IDS, ...Object.values(MEDIUM_REWARD_IDS)]
     .flatMap(({ frameId, barId, costumeId, runeId }) =>
-      [[frameId, "profile_frame"], [barId, "experience_bar"], [runeId, "rune"], ...(costumeId ? [[costumeId, "costume"]] : [])]),
+      [[frameId, "profile_frame"], [barId, "experience_bar"], [runeId, "rune"], [costumeId, "costume"]]),
 ]);
 const isBossRewardId = id => REWARD_TYPES.has(id);
 const bossRewardType = id => REWARD_TYPES.get(id);
@@ -54,5 +50,5 @@ function hasBossReward(profile = {}, itemId) {
   return Boolean(ids.length && ids.every(id => id === String(value?.twitchUserId)) && isBossRewardGrant(value, ids[0], itemId));
 }
 module.exports = { BOSS_WEAPON_IDS, GOLEM_BOSS_WEAPON_IDS, DRAGON_BOSS_WEAPON_IDS, QUEEN_BOSS_WEAPON_IDS, BOSS_REWARD_IDS, DRAGON_REWARD_IDS, QUEEN_REWARD_IDS,
-  VOLT_BOSS_WEAPON_IDS, VOLT_WEAPON_TITLES, FROST_BOSS_WEAPON_IDS, FROST_WEAPON_TITLES,
+  VOLT_BOSS_WEAPON_IDS, FROST_BOSS_WEAPON_IDS, SYLVAN_BOSS_WEAPON_IDS,
   MEDIUM_REWARD_IDS, bossRewardType, isBossRewardId, isBossRewardGrant, hasBossReward };
