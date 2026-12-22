@@ -15,6 +15,8 @@ const { normalizeNoelPackGrant, prepareNoelPackReconciliation } = require("./noe
 
 const JOURNAL_FILE = "guardian-costume-grants.jsonl";
 const RETRY_INTERVAL_MS = 60_000;
+const MISSING_PROFILE_RETRY_MINUTES = [1, 5, 15, 60, 360, 1440];
+const PROJECTION_ERROR_RETRY_MINUTES = [1, 5, 15, 60];
 
 function normalizeRecord(source) {
   const twitchUserId = String(source?.twitchUserId || "").trim();
@@ -40,6 +42,7 @@ function createGuardianCostumeGrants({
   db,
   persistenceDir = ".runtime/live-activity",
   retryIntervalMs = RETRY_INTERVAL_MS,
+  now = Date.now,
   serverTimestamp = () => FieldValue.serverTimestamp(),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -98,8 +101,9 @@ function createGuardianCostumeGrants({
   async function projectNoelPack(entry, key) {
     if (typeof resolveTwitchIdentity !== "function") throw new Error("noel_identity_resolver_required");
     const identity = await resolveTwitchIdentity({
-      login: entry.login, twitchUserId: entry.twitchUserId, allowCreate: false,
+      login: entry.login, twitchUserId: entry.twitchUserId, allowCreate: false, existingProfileOnly: true,
     });
+    if (identity?.status === "missing_profile") return false;
     const login = String(identity?.login || "").trim().toLowerCase();
     if (!/^[a-z0-9_]{1,25}$/.test(login) || identity?.status === "conflict"
       || identity?.twitchUserId && String(identity.twitchUserId) !== entry.twitchUserId) {
@@ -136,12 +140,26 @@ function createGuardianCostumeGrants({
     finally { if (descriptor !== undefined) { try { fileSystem.closeSync(descriptor); } catch {} } }
   }
 
-  function attempt(key) {
+  // Only delay the projection of an acknowledged receipt. Profile creation
+  // independently applies it in questStorage, even after the event ends.
+  // Keep the schedule in memory so a restart rechecks the durable journal.
+  function deferProjection(state, missingProfile) {
+    const delays = missingProfile ? MISSING_PROFILE_RETRY_MINUTES : PROJECTION_ERROR_RETRY_MINUTES;
+    const step = state.missingProfile === missingProfile ? state.retryStep : 0;
+    state.missingProfile = missingProfile;
+    state.retryAt = now() + delays[step] * 60_000;
+    state.retryStep = Math.min(step + 1, delays.length - 1);
+  }
+
+  function attempt(key, force = false) {
     if (inFlight.has(key)) return inFlight.get(key);
     const job = Promise.resolve().then(async () => {
       if (!loadJournal()) return { pending: true };
       const state = pending.get(key);
       if (!state) return { skipped: true };
+      if (!force && state.retryAt > now()) {
+        return { granted: false, owned: true, deferred: true, pending: true };
+      }
       if (!state.durable) {
         state.durable = appendJournal(state.entry);
         if (!state.durable) return { pending: true };
@@ -166,8 +184,16 @@ function createGuardianCostumeGrants({
       if (!completed.has(key)) {
         if (entry.costumeId === NOEL_COSTUME_ID) {
           try {
-            if (!await projectNoelPack(entry, key)) return { granted: created, owned: true, deferred: true, pending: true };
-          } catch { warn("pack projection deferred"); return { granted: created, owned: true, pending: true }; }
+            if (!await projectNoelPack(entry, key)) {
+              deferProjection(state, true);
+              return { granted: created, owned: true, deferred: true, pending: true };
+            }
+          } catch {
+            deferProjection(state, false);
+            warn("pack projection deferred");
+            return { granted: created, owned: true, pending: true };
+          }
+          state.retryAt = 0;
         }
         completed.add(key);
       }
@@ -204,11 +230,15 @@ function createGuardianCostumeGrants({
     return Promise.all(eligible.map(costume => observeCostume({ ...source, costumeId: costume.id })));
   }
 
-  async function flush() {
+  async function drain(force = false) {
     if (!loadJournal()) return { pending: pending.size };
-    const keys = [...pending.keys()];
+    const time = now();
+    const keys = [];
+    for (const [key, state] of pending) {
+      if (force || !state.retryAt || state.retryAt <= time) keys.push(key);
+    }
     for (let index = 0; index < keys.length; index += 25) {
-      await Promise.all(keys.slice(index, index + 25).map(attempt));
+      await Promise.all(keys.slice(index, index + 25).map(key => attempt(key, force)));
     }
     return { pending: pending.size };
   }
@@ -217,23 +247,23 @@ function createGuardianCostumeGrants({
     stopped = false;
     if (!timer) {
       const interval = Number(retryIntervalMs);
-      timer = setIntervalFn(() => { void flush().catch(() => warn("retry failed")); },
+      timer = setIntervalFn(() => drain().catch(() => warn("retry failed")),
         Number.isFinite(interval) && interval > 0 ? interval : RETRY_INTERVAL_MS);
       timer.unref?.();
     }
     // Replays the saved observation time, including after the event has ended.
-    return flush();
+    return drain();
   }
 
   async function stop() {
     stopped = true;
     if (timer) clearIntervalFn(timer);
     timer = null;
-    return flush();
+    return drain();
   }
 
   loadJournal();
-  return { observePresence, start, stop, flush, pendingSize: () => pending.size };
+  return { observePresence, start, stop, flush: () => drain(true), pendingSize: () => pending.size };
 }
 
 module.exports = { createGuardianCostumeGrants, JOURNAL_FILE, RETRY_INTERVAL_MS };

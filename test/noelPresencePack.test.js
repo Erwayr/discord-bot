@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { createGuardianCostumeGrants, JOURNAL_FILE } = require("../script/guardianCostumeGrants");
+const { createTwitchIdentityResolver } = require("../script/twitchIdentity");
 const { createLivePresenceTicker } = require("../script/livePresenceTracker");
 const { createQuestStorage } = require("../script/questStorage");
 const { NOEL_2026_EVENT: EVENT, HALLOWEEN_2026_EVENT: HALLOWEEN, hasHalloween2026Grant, hasSeasonalCosmeticGrant } = require("../script/seasonal-cosmetics.shared.cjs");
@@ -173,6 +174,101 @@ test("a missing follower retains its receipt and pending journal without bypassi
   assert(f.db.docs.has("guardian_costume_grants/123_noel-2026"));
   await f.service.flush();
   assert.equal(f.db.docs.size, 1);
+});
+
+function automaticRetries(options) {
+  let minute = 0, tick;
+  const service = createGuardianCostumeGrants({ ...options,
+    now: () => EVENT.startsAtMs + minute * 60_000,
+    setIntervalFn(callback, interval) {
+      assert.equal(interval, 60_000);
+      tick = callback;
+      return { unref() {} };
+    },
+  });
+  return { service, async advanceTo(value) { minute = value; await tick(); } };
+}
+
+test("12 missing followers back off together without rewriting identities, including repeated Twitch observations", async t => {
+  const viewers = Array.from({ length: 12 }, (_, i) => observation({ login: "viewer" + i, twitchUserId: String(i + 1) }));
+  const db = database();
+  for (const viewer of viewers) {
+    db.docs.set("twitch_identities/" + viewer.twitchUserId, { currentLogin: viewer.login, status: "active" });
+  }
+  const f = fixture(t, { db });
+  let gets = 0, queries = 0, identityWrites = 0, transactions = 0;
+  const collection = db.collection;
+  db.collection = name => ({
+    doc(id) {
+      const ref = collection(name).doc(id);
+      return { ...ref, get: () => { gets++; return ref.get(); }, set: () => { identityWrites++; } };
+    },
+    where(field, op, id) {
+      assert.equal(name, "followers_all_time");
+      assert.equal(op, "==");
+      return { async get() {
+        queries++;
+        const docs = [];
+        for (const [path, data] of db.docs) {
+          if (path.startsWith(name + "/") && data[field] === id) docs.push({ id: path.split("/")[1] });
+        }
+        return { docs };
+      } };
+    },
+  });
+  const transaction = db.runTransaction;
+  db.runTransaction = callback => { transactions++; return transaction(callback); };
+  const { service, advanceTo } = automaticRetries({ ...f.options, resolveTwitchIdentity: createTwitchIdentityResolver(db) });
+  await service.start();
+  const observeAll = () => Promise.all(viewers.map(viewer => service.observePresence(viewer)));
+  const first = await observeAll();
+  assert(first.every(result => result.owned && result.deferred));
+  for (let minute = 1; minute < 1440; minute++) {
+    await advanceTo(minute);
+    if (minute % 2 === 0) await observeAll();
+  }
+  // Minutes 0, 1, 6, 21, 81 and 441, then at most once per 24 hours.
+  assert.equal(queries, 6 * 12 * 4);
+  assert.equal(gets, 6 * 12 * 3);
+  assert.equal(identityWrites, 0);
+  assert.equal(transactions, 0);
+  assert.equal(db.calls.length, 12);
+  assert.equal(service.pendingSize(), 12);
+  db.docs.set("followers_all_time/viewer0", follower("1"));
+  await advanceTo(1880);
+  assert.equal(service.pendingSize(), 12);
+  await advanceTo(1881);
+  assert.equal(service.pendingSize(), 11);
+  assertTrio(db.docs.get("followers_all_time/viewer0"));
+  await advanceTo(3320);
+  assert.equal(queries, (6 * 12 + 11) * 4);
+  await advanceTo(3321);
+  assert.equal(queries, (6 * 12 + 22) * 4);
+  assert.equal(identityWrites, 0);
+  assert.equal(transactions, 1);
+  await service.stop();
+});
+
+test("transient projection failures retry within an hour while receipt creation retries every minute", async t => {
+  const f = fixture(t);
+  const { service, advanceTo } = automaticRetries(f.options);
+  await service.start();
+  f.db.failCreate(true);
+  await service.observePresence(observation());
+  await advanceTo(1);
+  assert.equal(f.db.calls.length, 2);
+  f.db.failCreate(false);
+  f.db.failTransaction(true);
+  for (const minute of [2, 3, 8, 23, 83]) await advanceTo(minute);
+  assert.equal(f.identities.length, 5);
+  assert.equal(f.db.calls.length, 3);
+  f.db.failTransaction(false);
+  await advanceTo(142);
+  assert.equal(service.pendingSize(), 1);
+  await advanceTo(143);
+  assertTrio(f.db.docs.get("followers_all_time/viewer"));
+  assert.equal(service.pendingSize(), 0);
+  await service.stop();
 });
 
 test("ordinary ten-minute profile creation atomically replays the earlier receipt after closure", async t => {

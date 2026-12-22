@@ -77,6 +77,7 @@ function createTwitchIdentityResolver(db, { logger = console } = {}) {
     login,
     twitchUserId,
     allowCreate = false,
+    existingProfileOnly = false,
   } = {}) {
     const observedLogin = normalizeLogin(login);
     const userId = normalizeId(twitchUserId);
@@ -166,6 +167,11 @@ function createTwitchIdentityResolver(db, { logger = console } = {}) {
     }
 
     const direct = await followers.doc(observedLogin).get();
+    // A deferred reward has its own durable receipt. When no canonical or
+    // legacy profile exists, it must not keep refreshing the identity registry.
+    if (existingProfileOnly && !allowCreate && !direct.exists) {
+      return { login: observedLogin, twitchUserId: userId, status: "missing_profile", canCreate: false };
+    }
     if (direct.exists) {
       const directId = TWITCH_ID_FIELDS
         .map((field) => normalizeId(direct.data()?.[field]))
