@@ -31,6 +31,7 @@ function createMemoryFirestore(initial = {}) {
     let rows = [...documents].filter(([key]) => key.startsWith(reference.path + "/") && !key.slice(reference.path.length + 1).includes("/"));
     for (const [field, op, value] of reference.filters) {
       rows = rows.filter(([, data]) => op === "==" ? data[field] === value
+        : op === "in" ? value.includes(data[field])
         : op === ">=" && Number.isFinite(data[field]) && data[field] >= value);
     }
     if (reference.order) rows.sort((a, b) => (a[1][reference.order[0]] - b[1][reference.order[0]]) * (reference.order[1] === "desc" ? -1 : 1));

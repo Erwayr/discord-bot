@@ -298,11 +298,16 @@ function createBirthdayService({ db, admin, config }) {
     return null;
   }
 
-  function birthdayFollowersQuery() {
+  async function birthdayFollowerDocs({ fullScan = false } = {}) {
     const fields = Array.from(
       new Set([birthdayConfig.field, ...birthdayConfig.displayFields, "discord_id"]),
     );
-    return db.collection("followers_all_time").select(...fields);
+    const followers = db.collection("followers_all_time");
+    const query = fullScan ? followers : followers.where(birthdayConfig.field, "!=", null);
+    const { docs } = await query.select(...fields).get();
+    // The inequality orders by birthday. Keep the original document ID order
+    // within announcements, including mixed string and timestamp birthdays.
+    return docs.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
 
   function monthDayKeyFromParts(month, day) {
@@ -480,10 +485,10 @@ function createBirthdayService({ db, admin, config }) {
   async function buildBirthdayIndex() {
     console.log("[birthday] build index...");
 
-    const snap = await birthdayFollowersQuery().get();
+    const docs = await birthdayFollowerDocs();
     const index = new Map();
 
-    snap.forEach((doc) => {
+    docs.forEach((doc) => {
       const data = doc.data() || {};
       const bd = parseBirthday(data[birthdayConfig.field]);
       if (!bd) return;
@@ -576,8 +581,10 @@ function createBirthdayService({ db, admin, config }) {
       } catch (e) {
         console.warn("[birthday] index build failed:", e?.message || e);
         if (birthdayConfig.indexFallbackScan) {
-          const snap = await birthdayFollowersQuery().get();
-          snap.forEach((doc) => {
+          // Use the explicit full-scan fallback only when the index is unavailable.
+          const fullScan = e?.code === 9 || e?.code === "failed-precondition";
+          const docs = await birthdayFollowerDocs({ fullScan });
+          docs.forEach((doc) => {
             const data = doc.data() || {};
             const bd = parseBirthday(data[birthdayConfig.field]);
             if (!bd) return;

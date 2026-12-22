@@ -213,6 +213,48 @@ function fakeClient(channel) {
   };
 }
 
+test("birthday rebuild only reads non-null birthday fields and keeps document order", async () => {
+  const config = fakeBirthdayConfig();
+  config.birthdays.field = "birth_date";
+  const db = new FakeDb();
+  const source = [
+    ["no_date", { birthday: "01/05" }],
+    ["cleared", { birth_date: null }],
+    ["zoe", { birth_date: { toDate: () => new Date("2000-04-30T23:00:00Z") } }],
+    ["invalid", { birth_date: "invalid" }],
+    ["alice", { birth_date: "01/05", display_name: "Alice", discord_id: "111111111111111111" }],
+  ];
+  const read = [];
+  const collection = db.collection.bind(db);
+  db.collection = name => name !== "followers_all_time" ? collection(name) : {
+    where(field, op, value) {
+      assert.deepEqual([field, op, value], ["birth_date", "!=", null]);
+      return { select(...fields) {
+        assert.deepEqual(fields, ["birth_date", "display_name", "displayName", "pseudo", "discord_id"]);
+        return { async get() {
+          const docs = source.filter(([, data]) => data[field] != null).map(([id, data]) => {
+            read.push(id);
+            return { id, data: () => data };
+          });
+          return { docs };
+        } };
+      } };
+    },
+  };
+  db.batch = () => ({
+    set: (ref, data, options) => ref.set(data, options),
+    async commit() {},
+  });
+  const service = createBirthdayService({ db, admin: fakeAdmin, config });
+  await service.buildBirthdayIndex();
+  assert.deepEqual(read, ["zoe", "invalid", "alice"]);
+  assert.deepEqual(db.data("birthdays_index/05-01").list, [
+    { login: "alice", display: "Alice", discord_id: "111111111111111111" },
+    { login: "zoe", display: "zoe", discord_id: "" },
+  ]);
+  assert.equal(db.data(config.birthdays.indexMetaDoc).days, 1);
+});
+
 test("buildDiscordBirthdayPayload attaches birthday banner when asset exists", () => {
   const payload = buildDiscordBirthdayPayload({
     birthdays: [

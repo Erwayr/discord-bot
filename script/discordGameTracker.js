@@ -7,6 +7,7 @@ const SCHEMA_VERSION = 1;
 const CHECKPOINT_MS = 60_000;
 const LEASE_MS = 180_000;
 const MAX_OBSERVATION_GAP_MS = 120_000;
+const MAX_DISCORD_IDS_PER_QUERY = 30;
 
 // Keep selection identity aligned with functions/games-history.shared.cjs.
 function normalizeGameName(value) {
@@ -58,6 +59,7 @@ function createDiscordGameTracker({
   const timestamp = (value) => admin.firestore.Timestamp.fromMillis(Math.floor(value));
   const records = new Map();
   const followerRefs = new Map();
+  let pendingLookup = null;
   let observed = new Map();
   let pendingSnapshot = null;
   let generation = 0;
@@ -90,13 +92,39 @@ function createDiscordGameTracker({
     return record.generation === generation && ready;
   }
 
+  async function lookupFollowers(ids) {
+    const followers = db.collection("followers_all_time");
+    const query = ids.length === 1
+      ? followers.where("discord_id", "==", ids[0]).limit(2)
+      : followers.where("discord_id", "in", ids);
+    const { docs } = await query.select("discord_id").get();
+    const matches = new Map();
+    for (const doc of docs) {
+      const id = doc.data().discord_id;
+      // Multiple profiles for one ID must remain ineligible. A shared limit
+      // could hide duplicates or truncate the matches of another ID.
+      matches.set(id, matches.has(id) ? null : doc.ref);
+    }
+    return matches;
+  }
+
   async function followerRef(discordId) {
     const cached = followerRefs.get(discordId);
     if (cached) return cached;
-    const snap = await db.collection("followers_all_time").where("discord_id", "==", discordId).limit(2).get();
-    if (snap.docs.length !== 1) return null;
-    followerRefs.set(discordId, snap.docs[0].ref);
-    return snap.docs[0].ref;
+    // Collect simultaneous acquisitions from the same tick without delaying
+    // presence events or caching misses after the query completes.
+    if (!pendingLookup) {
+      const group = { ids: new Set() };
+      group.result = Promise.resolve().then(() => {
+        if (pendingLookup === group) pendingLookup = null;
+        return lookupFollowers([...group.ids]);
+      });
+      pendingLookup = group;
+    }
+    const group = pendingLookup;
+    group.ids.add(discordId);
+    if (group.ids.size === MAX_DISCORD_IDS_PER_QUERY) pendingLookup = null;
+    return (await group.result).get(discordId) || null;
   }
 
   function contribute(record, name, milliseconds, atMs) {
@@ -122,6 +150,7 @@ function createDiscordGameTracker({
   async function acquire(record, observation) {
     const ref = await followerRef(record.discordId);
     if (!ref || !isCurrent(record)) return false;
+    followerRefs.set(record.discordId, ref);
     record.ref = ref;
     record.token ||= createId();
     const token = record.token;

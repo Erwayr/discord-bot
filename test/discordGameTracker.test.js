@@ -56,6 +56,62 @@ function fixture(options = {}) {
   };
 }
 
+test("unlinked players share bounded queries and links made during play start at the next observation", async () => {
+  const snapshot = Array.from({ length: 61 }, (_, i) => ({ ...rawPresence(), user: { id: "guest-" + i } }));
+  const db = createMemoryFirestore();
+  const f = fixture({ snapshot, db });
+  await f.tracker.start();
+  assert.deepEqual(db.reads, Array(3).fill("followers_all_time (empty query)"));
+  assert.equal(db.writes.length, 0);
+
+  f.advance(CHECKPOINT_MS);
+  db.documents.set(PROFILE, { discord_id: "guest-12" });
+  await f.tracker.tick();
+  assert.equal(f.game().trackedDurationMs, 0);
+  f.advance(CHECKPOINT_MS);
+  await f.tracker.tick();
+  assert.equal(f.game().trackedDurationMs, CHECKPOINT_MS);
+  assert.equal(db.reads.filter(r => r.endsWith("(empty query)")).length, 7);
+  await f.tracker.stop();
+});
+
+test("grouped Discord lookups exclude every duplicate while keeping unique profiles eligible", async () => {
+  const db = createMemoryFirestore({
+    "followers_all_time/one": { discord_id: "duplicate" },
+    "followers_all_time/two": { discord_id: "duplicate" },
+    "followers_all_time/three": { discord_id: "duplicate" },
+    [PROFILE]: { discord_id: "discord-pepigom" },
+  });
+  const snapshot = [rawPresence(), { ...rawPresence(), user: { id: "duplicate" } }];
+  const f = fixture({ snapshot, db });
+  await f.tracker.start();
+  f.advance(CHECKPOINT_MS);
+  await f.tracker.tick();
+  assert.equal(f.game().trackedDurationMs, CHECKPOINT_MS);
+  assert.ok(db.writes.every(path => path === PROFILE || path === LOCK));
+  assert.equal(db.documents.has("discord_game_tracking/duplicate"), false);
+  await f.tracker.stop();
+});
+
+test("a failed grouped lookup is retried without backdating playtime", async () => {
+  const snapshot = [rawPresence(), { ...rawPresence(), user: { id: "guest" } }];
+  const f = fixture({ snapshot });
+  const original = f.db.collection;
+  f.db.collection = name => name !== "followers_all_time" ? original(name) : {
+    where() { return this; },
+    select() { return this; },
+    async get() { throw new Error("lookup_unavailable"); },
+  };
+  await f.tracker.start();
+  assert.equal(f.db.writes.length, 0);
+  assert.ok(f.logs.some(line => line.includes("lookup_unavailable")));
+  f.db.collection = original;
+  f.advance(CHECKPOINT_MS);
+  await f.tracker.tick();
+  assert.equal(f.game().trackedDurationMs, 0);
+  await f.tracker.stop();
+});
+
 test("duration uses observed intervals, freezes legacy score and preserves unrelated data", async () => {
   const f = fixture();
   await f.tracker.start();
