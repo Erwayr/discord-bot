@@ -2,6 +2,7 @@
 const { BASE_WEAPON_SKIN, getWeaponSkinOption: getWeaponSkin } = require("./guardian-weapon-skin-options.shared.cjs");
 const { BASE_COSTUME, COSTUMES, ownsCostume, normalizeCostumeId } = require("./guardian-costumes.shared.cjs");
 const { normalizeWeaponForm } = require("./guardian-weapon-form.shared.cjs");
+const { ownsZenith } = require("./guardian-zenith.shared.cjs");
 
 // Canonical catalog: shared with the browser and copied byte-for-byte to the bot.
 const SCHEMA_VERSION = 1;
@@ -45,7 +46,9 @@ const OPTIONS = Object.freeze({
     { id: "none", label: "Aucune", minLevel: 0 },
     { id: "white", label: "Blanche", minLevel: 100 },
     { id: "gold", label: "Dorée", minLevel: 200 },
+    { id: "zenith", label: "Ascension du Zénith", minLevel: 0 },
   ].map(Object.freeze)),
+  wings: choices([["none", "Sans ailes"], ["zenith", "Ailes du Zénith"]]),
 });
 const DEFAULT_CHARACTER = Object.freeze({ schemaVersion: SCHEMA_VERSION, body: "masculine", face: "oval", eyes: "almond", nose: "fine", mouth: "natural", eyebrows: "natural", facialHair: "none", ears: "human", freckles: "none", scar: "none", facePaint: "none", facePaintColor: "ocean", hair: "cropped", skin: "sand", hairColor: "brown", eyeColor: "green", tunic: "ocean", trousers: "slate", boots: "leather", bracers: "leather", details: "gold", weapon: "sword", weaponSkin: BASE_WEAPON_SKIN, aura: "none", costume: BASE_COSTUME });
 
@@ -56,7 +59,7 @@ function characterLevel(profile = {}) {
   }
   return 0;
 }
-function normalizeCharacter(input, { level = 0, strict = false } = {}) {
+function normalizeCharacter(input, { level = 0, strict = false, zenithUnlocked = false } = {}) {
   const validObject = input && typeof input === "object" && !Array.isArray(input);
   if (strict && !validObject) throw characterError("guardian_character_invalid");
   const source = validObject ? input : {};
@@ -66,7 +69,8 @@ function normalizeCharacter(input, { level = 0, strict = false } = {}) {
   for (const [key, options] of Object.entries(OPTIONS)) {
     const value = key === "costume" ? normalizeCostumeId(source[key]) : source[key];
     const option = options.find((entry) => entry.id === value);
-    if (strict && value != null && !option) throw characterError("guardian_character_option_invalid");
+    const provided = key === "wings" ? value !== undefined : value != null;
+    if (strict && provided && !option) throw characterError("guardian_character_option_invalid");
     if (option) character[key] = option.id;
   }
   const weapon = OPTIONS.weapon.find((entry) => entry.id === character.weapon);
@@ -75,9 +79,16 @@ function normalizeCharacter(input, { level = 0, strict = false } = {}) {
     character.weapon = DEFAULT_CHARACTER.weapon;
   }
   const aura = OPTIONS.aura.find((entry) => entry.id === character.aura);
-  if (Math.max(0, Number(level) || 0) < aura.minLevel) {
+  if (Math.max(0, Number(level) || 0) < aura.minLevel || (aura.id === "zenith" && !zenithUnlocked)) {
     if (strict) throw characterError("guardian_character_aura_locked", 403);
     character.aura = DEFAULT_CHARACTER.aura;
+  }
+  if (zenithUnlocked) {
+    // Older Zenith characters had their wings attached to the aura.
+    character.wings ??= source.wings === undefined && character.aura === "zenith" ? "zenith" : "none";
+  } else {
+    if (strict && character.wings === "zenith") throw characterError("guardian_character_wings_locked", 403);
+    delete character.wings;
   }
   const skin = getWeaponSkin(source.weaponSkin);
   if (strict && source.weaponSkin != null && source.weaponSkin !== BASE_WEAPON_SKIN && !skin) throw characterError("guardian_weapon_skin_invalid");
@@ -86,7 +97,7 @@ function normalizeCharacter(input, { level = 0, strict = false } = {}) {
   return character;
 }
 function characterForProfile(profile = {}) {
-  const character = normalizeCharacter(profile.currentGuardian?.character, { level: characterLevel(profile) });
+  const character = normalizeCharacter(profile.currentGuardian?.character, { level: characterLevel(profile), zenithUnlocked: ownsZenith(profile) });
   if (!ownsCostume(profile, character.costume)) character.costume = BASE_COSTUME;
   return character;
 }
