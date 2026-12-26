@@ -582,7 +582,7 @@ test("daily chest stats embed supports profiles without tracked stats", () => {
   assert.match(embedField(embed, "Dernier coffre"), /\+5 POPS/);
 });
 
-test("daily chest keeps the existing reward probabilities", () => {
+test("daily chest follows the rebalanced reward probabilities", () => {
   const counts = {};
   for (let sample = 0; sample < 1000; sample += 1) {
     let firstDraw = true;
@@ -597,19 +597,19 @@ test("daily chest keeps the existing reward probabilities", () => {
     counts[key] = (counts[key] || 0) + 1;
   }
   assert.deepEqual(counts, {
-    "nothing:common": 340,
-    "pops:small": 280,
-    "exp:small": 220,
-    "quest_bonus:small": 100,
-    "pops:rare": 40,
+    "nothing:common": 200,
+    "pops:small": 340,
+    "exp:small": 270,
+    "quest_bonus:small": 120,
+    "pops:rare": 45,
     "exp:rare": 15,
-    "quest_bonus:legendary": 5,
+    "quest_bonus:legendary": 10,
   });
 });
 
 for (const { tier, roll, min, max } of [
   { tier: "small", roll: 0.5, min: 100, max: 350 },
-  { tier: "rare", roll: 0.96, min: 300, max: 700 },
+  { tier: "rare", roll: 0.96, min: 400, max: 700 },
   { tier: "legendary", roll: 0.999, min: 600, max: 1000 },
 ]) {
   for (const [bound, amountRoll, amount] of [

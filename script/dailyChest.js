@@ -59,13 +59,13 @@ const LEGENDARY_EXTRA_POPS_RANGE = Object.freeze({ min: 600, max: 1000 });
 const LEGENDARY_EXTRA_EXP_AMOUNT = 200;
 
 const REWARD_TABLE = Object.freeze([
-  { type: "nothing", tier: "common", weight: 34, min: 0, max: 0 },
-  { type: "pops", tier: "small", weight: 28, min: 100, max: 350 },
-  { type: "exp", tier: "small", weight: 22, min: 5, max: 25 },
-  { type: "quest_bonus", tier: "small", weight: 10, min: 1, max: 1 },
-  { type: "pops", tier: "rare", weight: 4, min: 300, max: 700 },
+  { type: "nothing", tier: "common", weight: 20, min: 0, max: 0 },
+  { type: "pops", tier: "small", weight: 34, min: 100, max: 350 },
+  { type: "exp", tier: "small", weight: 27, min: 5, max: 25 },
+  { type: "quest_bonus", tier: "small", weight: 12, min: 1, max: 1 },
+  { type: "pops", tier: "rare", weight: 4.5, min: 400, max: 700 },
   { type: "exp", tier: "rare", weight: 1.5, min: 100, max: 200 },
-  { type: "quest_bonus", tier: "legendary", weight: 0.5, min: 10, max: 10 },
+  { type: "quest_bonus", tier: "legendary", weight: 1, min: 10, max: 10 },
 ]);
 
 function toNum(value) {
