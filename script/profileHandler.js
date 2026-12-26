@@ -256,7 +256,7 @@ async function buildProfileEmbed({ db, config, targetUser, requestedBy }) {
   if (!profile) return null;
 
   const data = profile.data;
-  const totalCardsSnap = await db.collection("cards_collections").get();
+  const totalCardsSnap = await db.collection("cards_collections").count().get();
   const latestReward = await fetchLatestReward(db, profile);
 
   const monthKey = currentMonthKey(config?.timezone || "Europe/Warsaw");
@@ -298,7 +298,7 @@ async function buildProfileEmbed({ db, config, targetUser, requestedBy }) {
         name: "🃏 Collection",
         value:
           `**${formatNumber(ownedCards)} / ${formatNumber(
-            totalCardsSnap.size,
+            totalCardsSnap.data().count,
           )}** cartes\n` + `**${formatNumber(totalWins)}** victoires`,
         inline: true,
       },
