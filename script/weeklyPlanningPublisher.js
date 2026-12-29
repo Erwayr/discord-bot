@@ -356,7 +356,7 @@ function buildPlanningMessagePayload(
 ) {
   const greeting = draft.hasLive
     ? "⚔️ **Salut les Loulous !**\nRetrouvez-moi cette semaine pour de nouvelles aventures !"
-    : "🌙 **Salut les Loulous !**\nCette semaine, le Gardien prend une pause.";
+    : "🌙 **Salut les Loulous !**\nCette semaine , Votre streamer fait une pause";
   const notice = test
     ? "**TEST - non publié** 🧪\n\n"
     : review
